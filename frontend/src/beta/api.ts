@@ -105,18 +105,36 @@ export async function api<T>(
         : {}),
     });
     const text = await response.text();
-    const data = text ? JSON.parse(text) : undefined;
+    let data;
+    try {
+      data = text ? JSON.parse(text) : undefined;
+    } catch {
+      if (response.ok)
+        throw new ApiError(
+          "SpotMe returned a response that could not be read. Please try again.",
+          response.status,
+        );
+    }
     if (!response.ok) {
       const details = Array.isArray(data?.errors)
         ? data.errors
-            .map(
-              (e: { field: string; message: string }) =>
-                `${e.field}: ${e.message}`,
-            )
+            .map((entry: unknown) => {
+              if (!entry || typeof entry !== "object" ||
+                  !("field" in entry) || typeof entry.field !== "string" ||
+                  !("message" in entry) || typeof entry.message !== "string")
+                return "";
+              return `${entry.field}: ${entry.message}`;
+            })
+            .filter(Boolean)
             .join(" ")
         : "";
+      const message = typeof data?.message === "string" && data.message.trim()
+        ? data.message
+        : response.status === 401
+          ? "Please sign in to continue."
+          : "SpotMe could not complete your request. Please try again.";
       throw new ApiError(
-        `${data?.message || "Request failed."}${details ? ` ${details}` : ""}`,
+        `${message}${details ? ` ${details}` : ""}`,
         response.status,
       );
     }

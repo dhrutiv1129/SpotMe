@@ -13,9 +13,11 @@ import { DISCLAIMER, RECORDING_INSTRUCTIONS } from "../form-coach/config";
 import type { AnalysisResult } from "../form-coach/feedback";
 import { createPoseEstimator } from "../form-coach/pose";
 import { loadVideo, type LoadedVideo } from "../form-coach/video";
-import { colors } from "../theme";
+import { useTheme, useThemedStyles } from "../theme";
+import type { ThemeColors } from "../theme";
 
 function Disclaimer() {
+  const styles = useThemedStyles(createStyles);
   return (
     <View style={styles.disclaimer}>
       <Text style={styles.sectionTitle}>
@@ -26,6 +28,8 @@ function Disclaimer() {
   );
 }
 export function FormCoachScreen({ onBack }: { onBack: () => void }) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const picker = useRef<HTMLInputElement>(null);
   const resource = useRef<LoadedVideo | null>(null);
   const operation = useRef<AbortController | null>(null);
@@ -204,7 +208,7 @@ export function FormCoachScreen({ onBack }: { onBack: () => void }) {
               width: "100%",
               maxHeight: 300,
               borderRadius: 12,
-              backgroundColor: colors.ink,
+              backgroundColor: colors.device,
             }}
           />
           <Button
@@ -346,7 +350,7 @@ export function FormCoachScreen({ onBack }: { onBack: () => void }) {
     </ScrollView>
   );
 }
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   content: { padding: 20, gap: 18, paddingBottom: 32 },
   hero: {
@@ -364,10 +368,10 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 30,
     letterSpacing: -0.7,
-    color: colors.surface,
+    color: colors.onHero,
     fontWeight: "700",
   },
-  heroText: { color: colors.pale, lineHeight: 21, fontSize: 14 },
+  heroText: { color: colors.heroMuted, lineHeight: 21, fontSize: 14 },
   sectionTitle: { color: colors.ink, fontSize: 16, fontWeight: "700" },
   body: { color: colors.ink, fontSize: 14, lineHeight: 22 },
   small: { color: colors.muted, fontSize: 12, lineHeight: 19 },

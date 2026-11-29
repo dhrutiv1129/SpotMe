@@ -23,6 +23,7 @@ import {WorkoutHistoryFlow} from "./src/navigation/WorkoutHistoryFlow";
 import {newHistoryBrowseState} from "./src/state/workoutHistory";
 import { AlternativesModel } from "./src/components/AlternativesModel";
 import { ExerciseGuideScreen } from "./src/screens/ExerciseGuideScreen";
+import { FormCoachScreen } from "./src/screens/FormCoachScreen";
 import { api, ApiError, restoreToken, storeToken } from "./src/beta/api";
 import type {
   Alternative,
@@ -34,7 +35,8 @@ import { loadDraft, newDraft, payload, persistDraft, resumeDraft, pauseDraft, re
 import type { Draft } from "./src/beta/draft";
 import { useTheme, useThemedStyles } from "./src/theme";
 import type { ThemeColors } from "./src/theme";
-import { AppearanceSettings } from "./src/components/AppearanceSettings";
+import { ProfileScreen } from "./src/screens/ProfileScreen";
+import { WeeklyGoalScreen } from "./src/screens/WeeklyGoalScreen";
 import { MainTabs } from "./src/navigation/MainTabs";
 import type { MainTab } from "./src/navigation/MainTabs";
 import { SavedWorkoutPlansScreen } from "./src/screens/SavedWorkoutPlansScreen";
@@ -42,6 +44,7 @@ import { CreateWorkoutScreen, validTarget } from "./src/screens/CreateWorkoutScr
 import type { WorkoutBuilderValue } from "./src/screens/CreateWorkoutScreen";
 
 type Screen =
+  | "form-coach"
   | "home"
   | "create"
   | "workout"
@@ -56,6 +59,7 @@ type Screen =
   | "consistency"
   | "progress"
   | "progressHome"
+  | "weeklyGoal"
   | "profile";
 const number = (value: number | null | undefined) =>
   value == null
@@ -74,6 +78,7 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
   const [screen, setScreen] = useState<Screen>("home");
+  const [formCoachBack, setFormCoachBack] = useState<"profile" | "workout">("profile");
   const [activeTab, setActiveTab] = useState<MainTab>("train");
   const [catalog, setCatalog] = useState<Exercise[]>([]);
   const [draft, setDraft] = useState<Draft>(newDraft);
@@ -245,6 +250,7 @@ export default function App() {
     if (tab === activeTab) {
       if (tab === "progress" && ["history", "detail", "strengthDetail", "consistencyDetail"].includes(screen))
         navigate(progressView);
+      else if (tab === "you" && screen === "weeklyGoal") navigate("profile");
       return;
     }
     if (screen === "workout") {
@@ -549,27 +555,27 @@ export default function App() {
   if (screen === "home")
     content = null;
   else if (screen === "create") content = null;
-  else if (screen === "profile")
-    content = (
-      <>
-        <Text accessibilityRole="header" style={styles.title}>Make it yours.</Text>
-        <Text style={styles.body}>Your account. Your training.</Text>
-        <View style={styles.card}>
-          <Text style={styles.heading}>Your account</Text>
-          <Text style={styles.body}>{user.email}</Text>
-        </View>
-        <AppearanceSettings />
-        <Button label="Workout history" variant="secondary" onPress={() => { void showHistory(); }} />
-        <Text style={styles.small}>Workout loads use pounds (lb) in the current backend.</Text>
-        <Button label="Sign out" variant="text" disabled={busy} onPress={() => { void logout(); }} />
-      </>
-    );
+  else if (screen === "profile") content = null;
   else if (screen === "progressHome" || screen === "progress") content = null;
   else if (screen === "workout" || screen === "review") content = null;
   else content = null;
 
   const specialized =
-    screen === "saved" && savedReceipt ? (
+    screen === "profile" ? (
+      <ProfileScreen username={user.email.split("@")[0] || "You"}
+        equipment={available.map(item => item.replace(/[_-]/g, " "))}
+        squatInstructions={catalog.find(item => item.bodyweight && item.name.trim().toLowerCase() === "bodyweight squat")?.instructions}
+        busy={busy}
+        onEditEquipment={() => setEditingEquipment(true)}
+        onEditGoal={() => navigate("weeklyGoal")}
+        onViewHistory={() => {void showHistory();}}
+        onFormAnalysis={() => {setFormCoachBack("profile"); navigate("form-coach");}}
+        onSignOut={() => {void logout();}} />
+    ) : screen === "weeklyGoal" ? (
+      <WeeklyGoalScreen goal={null} onClose={() => navigate("profile")} />
+    ) : screen === "form-coach" ? (
+      <FormCoachScreen onBack={() => navigate(formCoachBack)} />
+    ) : screen === "saved" && savedReceipt ? (
       <WorkoutSavedScreen receipt={savedReceipt}
         onViewSession={id => {setDetailId(Number(id)); navigate("detail");}}
         onReturnToTrain={() => navigate("home")} />
@@ -599,7 +605,8 @@ export default function App() {
       <ActiveWorkoutScreen key={draft.key} draft={draft} catalog={catalog} selected={selected}
         inputs={sessionInputs.current[draft.key] ||= {...draft.session?.inputs}}
         onSelect={setSelected} onChange={changeActiveWorkout}
-        onBack={() => navigate("home")} onReview={() => navigate("review")} onSwap={showAlternatives} />
+        onBack={() => navigate("home")} onReview={() => navigate("review")} onSwap={showAlternatives}
+        onFormCoach={() => {setFormCoachBack("workout"); navigate("form-coach");}} />
     ) : screen === "review" ? (
       <WorkoutReviewScreen pending={draft.pending} workout={{
         sessionId: draft.key, name: draft.plan?.name || "Your workout", durationLabel: elapsedLabel(draft),
@@ -688,7 +695,7 @@ export default function App() {
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <StatusBar barStyle={mode === 'dark' ? 'light-content' : 'dark-content'} />
-      {!["home", "create", "workout", "review", "saved", "progressHome", "progress", "history", "detail", "strengthDetail", "consistency", "consistencyDetail"].includes(screen) && <View style={styles.nav}>
+      {!["home", "create", "workout", "review", "saved", "progressHome", "progress", "history", "detail", "strengthDetail", "consistency", "consistencyDetail", "profile", "weeklyGoal"].includes(screen) && <View style={styles.nav}>
         <Pressable
           accessibilityRole="button"
           onPress={() => navigate("home")}
@@ -771,7 +778,7 @@ export default function App() {
         <View style={styles.wrap}>{equipment.map(item => <Chip key={item} label={item} selected={available.includes(item)} disabled={busy} onPress={() => setAvailable(value => value.includes(item) ? value.filter(selected => selected !== item) : [...value, item])} />)}</View>
         <Chip label="Beginner alternatives only" selected={beginner} disabled={busy} onPress={() => setBeginner(value => !value)} />
         {alert}
-        <Button label="Find alternatives" busy={busy} onPress={() => {void showAlternatives();}} />
+        <Button label={screen === "profile" ? "Done" : "Find alternatives"} busy={busy} onPress={() => {if (screen === "profile") setEditingEquipment(false); else void showAlternatives();}} />
       </Sheet>}
     </KeyboardAvoidingView>
   );

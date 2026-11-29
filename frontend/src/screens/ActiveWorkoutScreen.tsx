@@ -26,6 +26,7 @@ interface Props {
   onBack: () => void;
   onReview: () => void;
   onSwap: () => Promise<void>;
+  onFormCoach?: () => void;
   inputs: Record<string, { weight: string; reps: string }>;
 }
 
@@ -44,6 +45,7 @@ export function ActiveWorkoutScreen({
   onBack,
   onReview,
   onSwap,
+  onFormCoach,
   inputs,
 }: Props) {
   const styles = useThemedStyles(createStyles);
@@ -377,6 +379,9 @@ export function ActiveWorkoutScreen({
             Enter external load in lb. Warm up first and stop if you feel pain.
           </Text>
           <Button label="Back to workout" onPress={() => setGuidance(false)} />
+          {onFormCoach && exercise?.name.trim().toLowerCase() === 'bodyweight squat' && (
+            <Button label="Review video form" variant="secondary" onPress={() => {void leave(onFormCoach);}} />
+          )}
         </Sheet>
       )}
     </View>

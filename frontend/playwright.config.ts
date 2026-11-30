@@ -11,6 +11,7 @@ export default defineConfig({
     baseURL: process.env.WEB_URL || "http://localhost:8081",
     trace: "retain-on-failure",
     ...devices["Desktop Chrome"],
+    timezoneId: "UTC",
     launchOptions:
       process.env.PLAYWRIGHT_CHANNEL === "chromium"
         ? {}

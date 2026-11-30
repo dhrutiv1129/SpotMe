@@ -59,7 +59,7 @@ export function ProfileScreen({username, equipment, squatInstructions, busy,
           </View>
           <Text style={styles.action}>{action} →</Text>
         </Pressable>)}
-        <Text style={styles.caption}>Equipment choices apply to this app session.</Text>
+        <Text style={styles.caption}>Equipment choices are saved on this device for this account.</Text>
       </View>
       <View style={styles.section}>
         <Text accessibilityRole="header" style={styles.sectionTitle}>Weight units</Text>

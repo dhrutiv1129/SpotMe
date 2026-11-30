@@ -11,7 +11,10 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { Button, Sheet } from "./src/components/WorkoutControls";
+import { Button } from "./src/components/WorkoutControls";
+import { EquipmentSettingsSheet } from "./src/components/EquipmentSettingsSheet";
+import { defaultEquipmentSettings, loadEquipmentSettings, saveEquipmentSettings } from "./src/state/equipmentSettings";
+import type { EquipmentSettings } from "./src/state/equipmentSettings";
 import {ActiveWorkoutScreen, elapsedLabel} from "./src/screens/ActiveWorkoutScreen";
 import {WorkoutReviewScreen} from "./src/screens/WorkoutReviewScreen";
 import {WorkoutSavedScreen, buildSavedWorkoutReceipt} from "./src/screens/WorkoutSavedScreen";
@@ -155,11 +158,16 @@ export default function App() {
     setProgressOrigin("progressHome");
     setProgressView("progressHome");
     setEditingEquipment(false);
-    const [exercises, saved] = await Promise.all([
+    setAvailable(defaultEquipmentSettings().equipment);
+    setBeginner(false);
+    const [exercises, saved, gymSetup] = await Promise.all([
       api<Exercise[]>("/exercises"),
       loadDraft(account.id),
+      loadEquipmentSettings(account.id),
     ]);
     setCatalog(exercises);
+    setAvailable(gymSetup.equipment);
+    setBeginner(gymSetup.beginnerOnly);
     sessionInputs.current = {[saved.key]: {...saved.session?.inputs}};
     setDraft(saved);
     draftRef.current = saved;
@@ -362,6 +370,27 @@ export default function App() {
       setSelectedAlternativeId(id => screen === "alternatives" && result.some(item => String(item.exerciseId) === id) ? id : null);
       navigate("alternatives");
     });
+  }
+  async function saveGymSetup(settings: EquipmentSettings) {
+    if (busyRef.current) throw new Error("Please wait for the current change to finish.");
+    if (!user) throw new Error("Please sign in again before saving your gym setup.");
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      const result = screen === "alternatives" && exercise
+        ? await api<Alternative[]>(`/exercises/${exercise.id}/alternatives?equipment=${settings.equipment.map(encodeURIComponent).join(",")}&beginnerOnly=${settings.beginnerOnly}`)
+        : null;
+      await saveEquipmentSettings(user.id, settings);
+      setAvailable(settings.equipment);
+      setBeginner(settings.beginnerOnly);
+      if (result) {
+        setAlternatives(result);
+        setSelectedAlternativeId(id => result.some(item => String(item.exerciseId) === id) ? id : null);
+      }
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
   }
   async function changeActiveWorkout(value: Draft) {
     if (busyRef.current) throw new Error("Please wait for the current change to finish.");
@@ -773,13 +802,9 @@ export default function App() {
         </ScrollView>
       )}
       <MainTabs activeTab={activeTab} disabled={busy} onSelect={selectTab} />
-      {editingEquipment && <Sheet title="Equipment filters" locked={busy} onClose={() => setEditingEquipment(false)}>
-        <Text style={styles.body}>Choose the equipment to include when finding swaps.</Text>
-        <View style={styles.wrap}>{equipment.map(item => <Chip key={item} label={item} selected={available.includes(item)} disabled={busy} onPress={() => setAvailable(value => value.includes(item) ? value.filter(selected => selected !== item) : [...value, item])} />)}</View>
-        <Chip label="Beginner alternatives only" selected={beginner} disabled={busy} onPress={() => setBeginner(value => !value)} />
-        {alert}
-        <Button label={screen === "profile" ? "Done" : "Find alternatives"} busy={busy} onPress={() => {if (screen === "profile") setEditingEquipment(false); else void showAlternatives();}} />
-      </Sheet>}
+      {editingEquipment && <EquipmentSettingsSheet key={user.id}
+        settings={{equipment: available, beginnerOnly: beginner}} equipment={equipment}
+        onSave={saveGymSetup} onClose={() => setEditingEquipment(false)} />}
     </KeyboardAvoidingView>
   );
 }

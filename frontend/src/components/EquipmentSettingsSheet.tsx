@@ -50,6 +50,7 @@ export function EquipmentSettingsSheet({settings, equipment, onSave, onClose}: P
     <View style={styles.choices}>
       {options.map(item => <Pressable key={item} accessibilityRole="checkbox"
         accessibilityLabel={item.replace(/[_-]/g, ' ')}
+        aria-checked={selected.includes(item)}
         accessibilityState={{checked: selected.includes(item), disabled: saving}} disabled={saving}
         onPress={() => {if (!writing.current) {setError(''); setSelected(value => value.includes(item) ? value.filter(choice => choice !== item) : [...value, item]);}}}
         style={[styles.choice, selected.includes(item) && styles.selected]}>
@@ -58,6 +59,7 @@ export function EquipmentSettingsSheet({settings, equipment, onSave, onClose}: P
     </View>
     {!selected.length && <Text style={styles.body}>No equipment selected. Your workout log is unchanged.</Text>}
     <Pressable accessibilityRole="checkbox" accessibilityLabel="Beginner alternatives only"
+      aria-checked={beginnerOnly}
       accessibilityState={{checked: beginnerOnly, disabled: saving}} disabled={saving}
       onPress={() => {if (!writing.current) {setError(''); setBeginnerOnly(value => !value);}}}
       style={[styles.choice, beginnerOnly && styles.selected]}>

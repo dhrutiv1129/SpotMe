@@ -11,7 +11,9 @@
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test",
     "export:web": "expo export --platform web",
-    "test:form": "playwright test --config playwright.form.config.ts"
+    "test:form": "playwright test --config playwright.form.config.ts",
+    "test:equipment": "node --test --test-isolation=none tests/state/equipmentSettings.test.cjs",
+    "test:equipment:ui": "playwright test --config playwright.equipment.config.ts"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "1.2.3",

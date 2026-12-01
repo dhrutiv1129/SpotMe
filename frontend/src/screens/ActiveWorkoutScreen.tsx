@@ -51,7 +51,7 @@ export function ActiveWorkoutScreen({
   const styles = useThemedStyles(createStyles);
   const [now, setNow] = useState(Date.now);
   const [fullPlan, setFullPlan] = useState(false);
-  const [guidance, setGuidance] = useState(false);
+  const [guideExerciseId, setGuideExerciseId] = useState<number | null>(null);
   const [leavingError, setLeavingError] = useState('');
   const current = useRef(draft);
   current.current = draft;
@@ -66,6 +66,15 @@ export function ActiveWorkoutScreen({
     draft.exercises.find((item) => item.exerciseId === selected) ||
     draft.exercises[0];
   const exercise = catalog.find((item) => item.id === entry?.exerciseId);
+  const guidedExercise = exercise?.id === guideExerciseId ? exercise : undefined;
+  const closeGuide = () => setGuideExerciseId(null);
+
+  function selectExercise(id: string) {
+    const nextExerciseId = Number(id);
+    if (nextExerciseId !== entry?.exerciseId) closeGuide();
+    onSelect(nextExerciseId);
+  }
+
   const targets = workoutTargets(draft);
   const target = targets.find((item) => item.exerciseId === entry?.exerciseId);
   const counts = workoutCounts(draft);
@@ -204,12 +213,12 @@ export function ActiveWorkoutScreen({
           onSwap={() => {
             void leave(onSwap);
           }}
-          onGuide={() => setGuidance(true)}
+          onGuide={(id) => setGuideExerciseId(Number(id))}
           onFullPlan={() => setFullPlan(true)}
           onReview={() => {
             void leave(onReview);
           }}
-          onNextExercise={(id) => onSelect(Number(id))}
+          onNextExercise={selectExercise}
           onSkipRest={() => {}}
           onDraftChange={(id, value) => {
             inputCache.current[id] = value;
@@ -356,7 +365,7 @@ export function ActiveWorkoutScreen({
           onRetry={() => setFullPlan(false)}
           onReturnToWorkout={() => setFullPlan(false)}
           onSelectExercise={(id) => {
-            onSelect(Number(id));
+            selectExercise(id);
             setFullPlan(false);
           }}
         />
@@ -366,20 +375,20 @@ export function ActiveWorkoutScreen({
           {leavingError}
         </Text>
       )}
-      {guidance && (
+      {guidedExercise && (
         <Sheet
-          title={exercise?.name || 'Exercise guide'}
-          onClose={() => setGuidance(false)}
+          title={guidedExercise.name}
+          onClose={closeGuide}
         >
           <Text style={styles.guideText}>
-            {exercise?.instructions ||
+            {guidedExercise.instructions ||
               'Instructions are not available for this exercise yet.'}
           </Text>
           <Text style={styles.guideText}>
             Enter external load in lb. Warm up first and stop if you feel pain.
           </Text>
-          <Button label="Back to workout" onPress={() => setGuidance(false)} />
-          {onFormCoach && exercise?.name.trim().toLowerCase() === 'bodyweight squat' && (
+          <Button label="Back to workout" onPress={closeGuide} />
+          {onFormCoach && guidedExercise.name.trim().toLowerCase() === 'bodyweight squat' && (
             <Button label="Review video form" variant="secondary" onPress={() => {void leave(onFormCoach);}} />
           )}
         </Sheet>

@@ -12,14 +12,20 @@ async function register(page: Page, prefix: string) {
   return email;
 }
 
-async function createWorkout(page: Page, exercise: string) {
+async function createWorkout(page: Page, exercise: string, ...otherExercises: string[]) {
+  const exercises = [exercise, ...otherExercises];
   await page.getByRole('button', {name: '+ Create workout', exact: true}).click();
   await page.getByLabel('Workout name', {exact: true}).fill('Browser test workout');
   await page.getByRole('button', {name: '+ Add exercise', exact: true}).click();
-  await page.getByLabel('Search exercises', {exact: true}).fill(exercise);
-  await page.getByRole('checkbox', {name: exercise, exact: true}).click();
-  await page.getByRole('button', {name: 'Add 1 exercise', exact: true}).click();
-  await page.getByLabel(`${exercise} sets`, {exact: true}).fill('1');
+  for (const name of exercises) {
+    await page.getByLabel('Search exercises', {exact: true}).fill(name);
+    await page.getByRole('checkbox', {name, exact: true}).click();
+  }
+  const addLabel = `Add ${exercises.length} ${exercises.length === 1 ? 'exercise' : 'exercises'}`;
+  await page.getByRole('button', {name: addLabel, exact: true}).click();
+  for (const name of exercises) {
+    await page.getByLabel(`${name} sets`, {exact: true}).fill('1');
+  }
   await page.getByRole('button', {name: 'Save plan', exact: true}).click();
   await page.getByRole('button', {name: 'Start workout', exact: true}).click();
   await expect(page.getByRole('heading', {name: exercise, exact: true})).toBeVisible();
@@ -36,6 +42,30 @@ async function review(page: Page) {
   await page.getByRole('button', {name: /^Review & finish/}).click();
   await expect(page.getByRole('heading', {name: 'Review & finish', exact: true})).toBeVisible();
 }
+
+test('closes How to when switching exercises', async ({page}) => {
+  await register(page, 'guide');
+  await createWorkout(page, 'Leg press', 'Goblet squat');
+
+  const guide = page.getByRole('dialog');
+  const howTo = page.getByRole('button', {name: 'How to →', exact: true});
+  await howTo.click();
+  await expect(guide.getByRole('heading', {name: 'Leg press'})).toBeVisible();
+  await expect(guide).toContainText('Set the seat so your knees bend comfortably.');
+
+  // Dispatch selection while the modal is open, since it intercepts pointer clicks.
+  await page.getByRole('button', {name: 'Full plan →', exact: true}).dispatchEvent('click');
+  await page.getByRole('button', {name: 'Go to Goblet squat', exact: true}).dispatchEvent('click');
+  await expect(guide).toBeHidden();
+  await expect(page.getByRole('heading', {name: 'Goblet squat', exact: true})).toBeVisible();
+
+  await howTo.click();
+  await expect(guide.getByRole('heading', {name: 'Goblet squat'})).toBeVisible();
+  await expect(guide).toContainText('Hold a dumbbell at your chest.');
+  await page.getByRole('button', {name: 'Next exercise: Leg press', exact: true}).dispatchEvent('click');
+  await expect(guide).toBeHidden();
+  await expect(page.getByRole('heading', {name: 'Leg press', exact: true})).toBeVisible();
+});
 
 test('create a workout, swap, save, reload and see strength and history', async ({page}) => {
   const errors: string[] = [];

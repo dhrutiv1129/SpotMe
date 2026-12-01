@@ -4,6 +4,7 @@ import * as SecureStore from "expo-secure-store";
 export interface User {
   id: number;
   email: string;
+  displayName?: string | null;
 }
 export interface Exercise {
   id: number;

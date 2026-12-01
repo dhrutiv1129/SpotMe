@@ -15,7 +15,7 @@ public class AuthController {
 
   @PostMapping("/register")
   @ResponseStatus(HttpStatus.CREATED)
-  public AuthenticationService.Session register(@RequestBody AuthenticationService.Credentials body) {
+  public AuthenticationService.Session register(@RequestBody AuthenticationService.Registration body) {
     return auth.register(body);
   }
 

@@ -23,7 +23,14 @@ public class AuthenticationService {
     }
   }
 
-  public record User(long id, String email) {}
+  public record Registration(String email, String password, String displayName) {
+    @Override
+    public String toString() {
+      return "Registration[redacted]";
+    }
+  }
+
+  public record User(long id, String email, String displayName) {}
 
   public record Session(String token, User user) {
     @Override
@@ -43,17 +50,23 @@ public class AuthenticationService {
     this.sessions = sessions;
   }
 
-  public Session register(Credentials input) {
-    String email = validate(input);
+  public Session register(Registration input) {
+    if (input == null)
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email and password are required.");
+    String email = validate(new Credentials(input.email(), input.password()));
+    String displayName = input.displayName() == null ? null : input.displayName().strip();
+    if (displayName != null && displayName.isBlank()) displayName = null;
+    if (displayName != null && displayName.length() > 50)
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Name must be 50 characters or fewer.");
     long id;
     String hash = passwords.encode(input.password());
     try {
-      id = accounts.create(email, hash);
+      id = accounts.create(email, hash, displayName);
     } catch (DuplicateKeyException ex) {
       throw new ResponseStatusException(
           HttpStatus.CONFLICT, "Unable to create account. Try signing in.");
     }
-    return issue(new User(id, email));
+    return issue(new User(id, email, displayName));
   }
 
   public Session login(Credentials input) {
@@ -63,7 +76,7 @@ public class AuthenticationService {
         input.password(), account.isEmpty() ? dummyHash : account.get().passwordHash());
     if (account.isEmpty() || !matches)
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Email or password is incorrect.");
-    return issue(new User(account.get().id(), email));
+    return issue(new User(account.get().id(), email, account.get().displayName()));
   }
 
   private String validate(Credentials input) {

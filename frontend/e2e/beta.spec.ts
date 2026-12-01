@@ -123,3 +123,50 @@ test('navigate Train, equipment settings and the consistency calendar', async ({
   await page.getByRole('button', {name: 'Previous month', exact: true}).click();
   await page.getByRole('button', {name: 'Next month', exact: true}).click();
 });
+
+for (const name of ["  José 李  ", "", "   ", "Alex".repeat(12) + "Li"]) {
+  test(`optional name greeting persists: ${JSON.stringify(name)}`, async ({
+    page,
+  }) => {
+    const email = `name-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`;
+    const greeting = name.trim() ? `Hi, ${name.trim()}!` : "Welcome back!";
+    await page.goto("/");
+    await expect(
+      page.getByLabel("Name (optional)", { exact: true }),
+    ).toHaveCount(0);
+    await page
+      .getByRole("button", { name: "New here? Create an account", exact: true })
+      .click();
+    const input = page.getByLabel("Name (optional)", { exact: true });
+    await expect(input).toHaveAttribute("maxlength", "50");
+    await input.fill(name);
+    await page.getByLabel("Email", { exact: true }).fill(email);
+    await page
+      .getByLabel("Password", { exact: true })
+      .fill("correct horse battery staple");
+    await page
+      .getByRole("button", { name: "Create account", exact: true })
+      .click();
+    await expect(page.getByText(greeting, { exact: true })).toBeVisible();
+    await expect(page.getByText(email, { exact: true })).toHaveCount(0);
+    await page.reload();
+    const greetingText = page.getByText(greeting, { exact: true });
+    await expect(greetingText).toBeVisible();
+    const bounds = await greetingText.boundingBox();
+    expect(bounds).not.toBeNull();
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(
+      page.viewportSize()!.width,
+    );
+    await page.getByRole("tab", { name: "You", exact: true }).click();
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(
+      page.getByLabel("Name (optional)", { exact: true }),
+    ).toHaveCount(0);
+    await page.getByLabel("Email", { exact: true }).fill(email);
+    await page
+      .getByLabel("Password", { exact: true })
+      .fill("correct horse battery staple");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page.getByText(greeting, { exact: true })).toBeVisible();
+  });
+}

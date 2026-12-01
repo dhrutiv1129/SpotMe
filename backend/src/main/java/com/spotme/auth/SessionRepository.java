@@ -26,9 +26,9 @@ public class SessionRepository {
 
   public Optional<AuthenticationService.User> findUser(String tokenHash, OffsetDateTime now) {
     return jdbc.query(
-        "SELECT u.id,u.email FROM beta_users u JOIN beta_sessions s ON s.user_id=u.id WHERE"
+        "SELECT u.id,u.email,u.display_name FROM beta_users u JOIN beta_sessions s ON s.user_id=u.id WHERE"
             + " s.token_hash=? AND s.expires_at>?",
-        (rs, row) -> new AuthenticationService.User(rs.getLong(1), rs.getString(2)), tokenHash, now)
+        (rs, row) -> new AuthenticationService.User(rs.getLong(1), rs.getString(2), rs.getString(3)), tokenHash, now)
         .stream().findFirst();
   }
 

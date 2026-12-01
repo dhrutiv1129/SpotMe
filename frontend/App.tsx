@@ -106,6 +106,7 @@ export default function App() {
   ]);
   const [beginner, setBeginner] = useState(false);
   const [editingEquipment, setEditingEquipment] = useState(false);
+  const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [register, setRegister] = useState(false);
@@ -229,10 +230,18 @@ export default function App() {
     await run(async () => {
       const session = await api<{ token: string; user: User }>(
         `/auth/${register ? "register" : "login"}`,
-        { method: "POST", body: { email, password } },
+        {
+          method: "POST",
+          body: {
+            email,
+            password,
+            ...(register ? { displayName: displayName.trim() || null } : {}),
+          },
+        },
       );
       await storeToken(session.token);
       setPassword("");
+      setDisplayName("");
       await initialize(session.user);
     });
   }
@@ -305,6 +314,7 @@ export default function App() {
   const plannedTarget = draft.plan?.targets.find(item => item.exerciseId === selected);
   const swapTarget = workoutTargets(draft).find(item => item.exerciseId === selected);
   const swapSetsRemaining = swapTarget ? Math.max(0, swapTarget.sets - (draft.exercises.find(item => item.exerciseId === selected)?.sets.length || 0)) : null;
+  const accountName = user?.displayName?.trim();
   const initials = user?.email.split("@")[0].split(/[.\s_-]+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase() || "U";
 
   async function saveCreatedPlan() {
@@ -497,6 +507,18 @@ export default function App() {
           <Text style={styles.heading}>
             {register ? "Create your account" : "Welcome back"}
           </Text>
+          {register && (
+            <TextInput
+              accessibilityLabel="Name (optional)"
+              placeholder="Name (optional)"
+              value={displayName}
+              onChangeText={setDisplayName}
+              autoComplete="name"
+              autoCapitalize="words"
+              maxLength={50}
+              style={styles.input}
+            />
+          )}
           <TextInput
             accessibilityLabel="Email"
             placeholder="Email"
@@ -740,6 +762,7 @@ export default function App() {
         <View style={styles.flex}>
           <SavedWorkoutPlansScreen
             plan={savedWorkoutCard}
+            greeting={accountName ? `Hi, ${accountName}!` : "Welcome back!"}
             initials={initials}
             loading={!plannedWorkoutCard && trainLoading}
             loadError={plannedWorkoutCard ? undefined : trainError}

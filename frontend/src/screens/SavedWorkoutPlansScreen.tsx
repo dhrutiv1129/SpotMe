@@ -22,6 +22,7 @@ export interface SavedWorkoutPlanView {
 interface Props {
   plan: SavedWorkoutPlanView | null;
   initials: string;
+  greeting?: string;
   onStartWorkout: (planId: string) => Promise<void>;
   onEditPlan: (planId: string) => void;
   onCreateWorkout?: () => void;
@@ -35,7 +36,7 @@ interface Props {
 }
 
 /** Shows the saved plan before editing it or starting a workout. */
-export function SavedWorkoutPlansScreen({plan, initials, onStartWorkout, onEditPlan, onCreateWorkout, editLabel = 'Edit plan', loading, loadError, onRetry, disabled, unfinishedWorkout, onResumeWorkout}: Props) {
+export function SavedWorkoutPlansScreen({plan, initials, greeting, onStartWorkout, onEditPlan, onCreateWorkout, editLabel = 'Edit plan', loading, loadError, onRetry, disabled, unfinishedWorkout, onResumeWorkout}: Props) {
   const {colors} = useTheme();
   const styles = useThemedStyles(createStyles);
   const [starting, setStarting] = useState(false);
@@ -67,7 +68,12 @@ export function SavedWorkoutPlansScreen({plan, initials, onStartWorkout, onEditP
         </View>
         <View style={styles.avatar}><Text style={styles.initials}>{initials}</Text></View>
       </View>
-      <Text accessibilityRole="header" style={styles.title}>Your workouts</Text>
+      <View style={styles.heading}>
+        {greeting && (
+          <Text style={styles.body} numberOfLines={1} ellipsizeMode="tail">{greeting}</Text>
+        )}
+        <Text accessibilityRole="header" style={styles.title}>Your workouts</Text>
+      </View>
       {unfinishedWorkout && (
         <View style={styles.resumeSection}>
           <View style={styles.resumeCard}>
@@ -142,6 +148,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   brand: {color: colors.ink, fontSize: 23, fontWeight: '700'},
   avatar: {width: 36, height: 36, backgroundColor: colors.pale, borderRadius: 18, alignItems: 'center', justifyContent: 'center'},
   initials: {color: colors.green, fontSize: 12},
+  heading: {gap: 4},
   title: {color: colors.ink, fontSize: 32, lineHeight: 36, fontWeight: '700', letterSpacing: -1.2},
   plan: {backgroundColor: colors.hero, borderRadius: 22, overflow: 'hidden'},
   cover: {height: 172, padding: 18, justifyContent: 'space-between'},

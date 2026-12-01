@@ -151,6 +151,60 @@ class BetaApiTests {
   }
 
   @Test
+  void optionalNamesPersistAcrossLoginAndSessionRestoration() throws Exception {
+    for (String nameField : List.of("", ",\"displayName\":null", ",\"displayName\":\"   \"",
+        ",\"displayName\":\"  José 李  \"", ",\"displayName\":\"" + "a".repeat(50) + "\"")) {
+      String email = UUID.randomUUID() + "@example.com";
+      String credentials = "{\"email\":\"" + email
+          + "\",\"password\":\"correct horse battery staple\"}";
+      String body = credentials.substring(0, credentials.length() - 1) + nameField + "}";
+      var registration = call("POST", "/auth/register", null, body, null);
+      assertThat(registration.statusCode()).as(registration.body()).isEqualTo(201);
+      String expected = nameField.contains("José") ? "José 李"
+          : nameField.contains("aaaa") ? "a".repeat(50) : null;
+      assertThat(jdbc.queryForObject(
+          "SELECT display_name FROM beta_users WHERE email=?", String.class, email))
+          .isEqualTo(expected);
+      String expectedJson = "\"displayName\":" + (expected == null ? "null" : "\"" + expected + "\"");
+      assertThat(registration.body()).contains(expectedJson);
+      String token = field(registration.body(), "token");
+      assertThat(call("GET", "/auth/me", token, null, null).body()).contains(expectedJson);
+      assertThat(call("POST", "/auth/logout", token, null, null).statusCode()).isEqualTo(204);
+      var login = call("POST", "/auth/login", null, credentials, null);
+      assertThat(login.statusCode()).as(login.body()).isEqualTo(200);
+      assertThat(login.body()).contains(expectedJson);
+      assertThat(call("GET", "/auth/me", field(login.body(), "token"), null, null).body())
+          .contains(expectedJson);
+    }
+  }
+
+  @Test
+  void rejectsOverlongNamesBeforeCreatingAccount() throws Exception {
+    String email = UUID.randomUUID() + "@example.com";
+    var response = call("POST", "/auth/register", null,
+        "{\"email\":\"" + email + "\",\"password\":\"correct horse battery staple\","
+            + "\"displayName\":\"" + "a".repeat(51) + "\"}", null);
+    assertThat(response.statusCode()).isEqualTo(400);
+    assertThat(response.body()).contains("Name must be 50 characters or fewer.");
+    assertThat(jdbc.queryForObject(
+        "SELECT COUNT(*) FROM beta_users WHERE email=?", Integer.class, email)).isZero();
+  }
+
+  @Test
+  void legacyAccountWithoutNameCanLoginAndRestoreSession() throws Exception {
+    String email = UUID.randomUUID() + "@example.com";
+    String hash = new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder()
+        .encode("correct horse battery staple");
+    jdbc.update("INSERT INTO beta_users(email,password_hash) VALUES (?,?)", email, hash);
+    var login = call("POST", "/auth/login", null,
+        "{\"email\":\"" + email + "\",\"password\":\"correct horse battery staple\"}", null);
+    assertThat(login.statusCode()).as(login.body()).isEqualTo(200);
+    assertThat(login.body()).contains("\"displayName\":null");
+    assertThat(call("GET", "/auth/me", field(login.body(), "token"), null, null).body())
+        .contains("\"displayName\":null");
+  }
+
+  @Test
   void loginExpiryAndInvalidInputs() throws Exception {
     String email = UUID.randomUUID() + "@example.com";
     String body = "{\"email\":\"" + email + "\",\"password\":\"correct horse battery staple\"}";

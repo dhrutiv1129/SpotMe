@@ -11,6 +11,7 @@ export default defineConfig({
     baseURL: process.env.WEB_URL || "http://localhost:8081",
     trace: "retain-on-failure",
     ...devices["Desktop Chrome"],
+    timezoneId: "UTC",
     launchOptions:
       process.env.PLAYWRIGHT_CHANNEL === "chromium"
         ? {}
@@ -19,7 +20,7 @@ export default defineConfig({
   webServer: [
     {
       command:
-        "./mvnw --batch-mode spring-boot:run -Dspring-boot.run.arguments=--server.port=18080",
+        `${process.platform === "win32" ? "mvnw.cmd" : "./mvnw"} --batch-mode spring-boot:run -Dspring-boot.run.arguments=--server.port=18080`,
       cwd: "../backend",
       url: "http://localhost:18080/api/exercises",
       timeout: 180000,

@@ -1,8 +1,11 @@
 import React from 'react';
-import {Image, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import CalendarCheck from '../assets/consistency/calendar-check.svg';
+import Flame from '../assets/consistency/flame.svg';
 import {CalendarView} from '../components/CalendarView';
 import type {WorkoutCalendar} from '../components/CalendarView';
-import {colors} from '../theme';
+import {useTheme, useThemedStyles} from '../theme';
+import type {ThemeColors} from '../theme';
 
 export interface ConsistencyView {
   monthlyCountLabel: string;
@@ -18,15 +21,18 @@ interface Props {
   selectedDate?: string | null;
   onViewStrength: () => void;
   onViewHistory: () => void;
-  onEditGoal: () => void;
+  onEditGoal?: () => void;
+  state?: React.ReactNode;
   onChangeMonth: (monthId: string) => void;
   onViewDay: (date: string, sessionIds: readonly string[]) => void;
 }
 
 /** Shows the calendar, weekly goal and streak returned by the backend. */
 export function ConsistencyScreen({
-  consistency, selectedDate, onViewStrength, onViewHistory, onEditGoal, onChangeMonth, onViewDay,
+  consistency, selectedDate, onViewStrength, onViewHistory, onEditGoal, onChangeMonth, onViewDay, state,
 }: Props) {
+  const {colors} = useTheme();
+  const styles = useThemedStyles(createStyles);
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <View style={styles.header}>
@@ -44,36 +50,38 @@ export function ConsistencyScreen({
           <Text style={styles.selectedTabText}>Consistency</Text>
         </View>
       </View>
+      {state || <>
       <View style={styles.metrics}>
         <View style={styles.metric}>
           <View style={styles.metricHeading}>
             <Text style={styles.value}>{consistency.monthlyCountLabel}</Text>
-            <Image source={require('../assets/calendar-check.png')} style={styles.metricIcon} />
+            <CalendarCheck accessible={false} color={colors.green} />
           </View>
           <Text style={styles.caption}>{consistency.monthlyDescription}</Text>
         </View>
         <View style={styles.metric}>
           <View style={styles.metricHeading}>
             <Text style={styles.value}>{consistency.streakCountLabel}</Text>
-            <Image source={require('../assets/flame.png')} style={styles.metricIcon} />
+            <Flame accessible={false} color={colors.green} />
           </View>
           <Text style={styles.caption}>{consistency.streakDescription}</Text>
         </View>
       </View>
       <View style={styles.weeklyGoal}>
         <Text style={styles.weeklyLabel}>{consistency.weeklyProgressLabel}</Text>
-        <Pressable accessibilityRole="button" onPress={onEditGoal} style={styles.linkButton}>
+        {onEditGoal && <Pressable accessibilityRole="button" onPress={onEditGoal} style={styles.linkButton}>
           <Text style={styles.editLink}>Edit goal</Text>
-        </Pressable>
+        </Pressable>}
       </View>
       <CalendarView calendar={consistency.calendar} selectedDate={selectedDate} onChangeMonth={onChangeMonth} onViewDay={onViewDay} />
+      </>}
     </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: {flex: 1, backgroundColor: colors.background},
-  content: {paddingHorizontal: 22, paddingTop: 10, paddingBottom: 26, gap: 22},
+  content: {width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: 22, paddingTop: 10, paddingBottom: 26, gap: 22},
   header: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
   headerLabel: {color: colors.ink, fontSize: 15, fontWeight: '700'},
   linkButton: {minHeight: 44, justifyContent: 'center'},
@@ -87,7 +95,6 @@ const styles = StyleSheet.create({
   metrics: {flexDirection: 'row', gap: 12},
   metric: {flex: 1, backgroundColor: colors.surface, borderRadius: 22, padding: 16, gap: 10},
   metricHeading: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8},
-  metricIcon: {width: 22, height: 22},
   value: {color: colors.ink, fontSize: 38, fontWeight: '700'},
   caption: {color: colors.muted, fontSize: 12, lineHeight: 18},
   weeklyGoal: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginVertical: -10},

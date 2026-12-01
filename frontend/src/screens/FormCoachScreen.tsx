@@ -2,11 +2,12 @@ import React from "react";
 import { ScrollView, Text } from "react-native";
 import { Button } from "../components/WorkoutControls";
 import { DISCLAIMER, RECORDING_INSTRUCTIONS } from "../form-coach/config";
-import { colors } from "../theme";
+import { useTheme } from "../theme";
 /** Native clients keep working; the MVP uses browser video decoding and WebAssembly. */
 export function FormCoachScreen({ onBack }: { onBack: () => void }) {
+  const { colors } = useTheme();
   return (
-    <ScrollView contentContainerStyle={{ padding: 22, gap: 20 }}>
+    <ScrollView style={{flex: 1, backgroundColor: colors.background}} contentContainerStyle={{ padding: 22, gap: 20 }}>
       <Button label="Back" variant="text" onPress={onBack} />
       <Text
         accessibilityRole="header"

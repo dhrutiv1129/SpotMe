@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -12,39 +11,59 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { Button, NumberField } from "./src/components/WorkoutControls";
-import { WorkoutForm, validateSetInput } from "./src/components/WorkoutForm";
+import { Button } from "./src/components/WorkoutControls";
+import { EquipmentSettingsSheet } from "./src/components/EquipmentSettingsSheet";
+import { defaultEquipmentSettings, loadEquipmentSettings, saveEquipmentSettings } from "./src/state/equipmentSettings";
+import type { EquipmentSettings } from "./src/state/equipmentSettings";
+import {ActiveWorkoutScreen, elapsedLabel} from "./src/screens/ActiveWorkoutScreen";
+import {WorkoutReviewScreen} from "./src/screens/WorkoutReviewScreen";
+import {WorkoutSavedScreen, buildSavedWorkoutReceipt} from "./src/screens/WorkoutSavedScreen";
+import type {SavedWorkoutReceipt} from "./src/screens/WorkoutSavedScreen";
+import {ConsistencyCalendarScreen} from "./src/screens/ConsistencyCalendarScreen";
+import {currentHistoryMonth} from "./src/state/workoutHistory";
+import {StrengthProgressScreen} from "./src/screens/StrengthProgressScreen";
+import {WorkoutHistoryFlow} from "./src/navigation/WorkoutHistoryFlow";
+import {newHistoryBrowseState} from "./src/state/workoutHistory";
 import { AlternativesModel } from "./src/components/AlternativesModel";
-import { FormCoachScreen } from "./src/screens/FormCoachScreen";
 import { ExerciseGuideScreen } from "./src/screens/ExerciseGuideScreen";
+import { FormCoachScreen } from "./src/screens/FormCoachScreen";
 import { api, ApiError, restoreToken, storeToken } from "./src/beta/api";
 import type {
   Alternative,
   Exercise,
-  Progress,
   User,
   Workout,
 } from "./src/beta/api";
-import { loadDraft, newDraft, payload, persistDraft } from "./src/beta/draft";
+import { loadDraft, newDraft, payload, persistDraft, resumeDraft, pauseDraft, resetWorkout, workoutTargets, workoutCounts } from "./src/beta/draft";
 import type { Draft } from "./src/beta/draft";
-import { AppTabBar } from "./src/components/AppTabBar";
-import { CalendarView } from "./src/components/CalendarView";
-import { StrengthChart } from "./src/components/StrengthChart";
-import { colors } from "./src/theme";
+import { useTheme, useThemedStyles } from "./src/theme";
+import type { ThemeColors } from "./src/theme";
+import { ProfileScreen } from "./src/screens/ProfileScreen";
+import { WeeklyGoalScreen } from "./src/screens/WeeklyGoalScreen";
+import { MainTabs } from "./src/navigation/MainTabs";
+import type { MainTab } from "./src/navigation/MainTabs";
+import { SavedWorkoutPlansScreen } from "./src/screens/SavedWorkoutPlansScreen";
+import { CreateWorkoutScreen, validTarget } from "./src/screens/CreateWorkoutScreen";
+import type { WorkoutBuilderValue } from "./src/screens/CreateWorkoutScreen";
 
 type Screen =
   | "form-coach"
-  | "consistency"
-  | "equipment"
-  | "profile"
   | "home"
+  | "create"
   | "workout"
   | "review"
+  | "saved"
   | "alternatives"
   | "guide"
   | "history"
   | "detail"
-  | "progress";
+  | "strengthDetail"
+  | "consistencyDetail"
+  | "consistency"
+  | "progress"
+  | "progressHome"
+  | "weeklyGoal"
+  | "profile";
 const number = (value: number | null | undefined) =>
   value == null
     ? "—"
@@ -56,33 +75,37 @@ const volume = (workout: { exercises: Draft["exercises"] }) =>
   );
 
 export default function App() {
+  const {colors, mode} = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [booting, setBooting] = useState(true);
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
-  const [formCoachBack, setFormCoachBack] = useState<Screen>("profile");
   const [screen, setScreen] = useState<Screen>("home");
+  const [formCoachBack, setFormCoachBack] = useState<"profile" | "workout">("profile");
+  const [activeTab, setActiveTab] = useState<MainTab>("train");
   const [catalog, setCatalog] = useState<Exercise[]>([]);
   const [draft, setDraft] = useState<Draft>(newDraft);
   const draftRef = useRef(draft);
   const writes = useRef<Promise<void>>(Promise.resolve());
   const [selected, setSelected] = useState<number | null>(null);
-  const [editing, setEditing] = useState<number | null>(null);
   const [weight, setWeight] = useState("");
   const [reps, setReps] = useState("");
-  const [history, setHistory] = useState<Workout[]>([]);
-  const [detail, setDetail] = useState<Workout | null>(null);
-  const [progress, setProgress] = useState<Progress | null>(null);
+  const [detailId, setDetailId] = useState<number | null>(null);
+  const [savedReceipt, setSavedReceipt] = useState<SavedWorkoutReceipt | null>(null);
+  const [historyBrowseState, setHistoryBrowseState] = useState(newHistoryBrowseState);
+  const [consistencyMonth, setConsistencyMonth] = useState(currentHistoryMonth);
+  const [progressOrigin, setProgressOrigin] = useState<"progressHome" | "consistency">("progressHome");
+  const [progressView, setProgressView] = useState<"progressHome" | "consistency">("progressHome");
+  const [strengthExerciseId, setStrengthExerciseId] = useState<number | null>(null);
   const [alternatives, setAlternatives] = useState<Alternative[]>([]);
   const [guide, setGuide] = useState<Exercise | null>(null);
+  const [selectedAlternativeId, setSelectedAlternativeId] = useState<string | null>(null);
   const [available, setAvailable] = useState<string[]>([
     "bodyweight",
     "dumbbell",
   ]);
-  const [calendarMonth, setCalendarMonth] = useState(() =>
-    new Date().toISOString().slice(0, 7),
-  );
-  const [equipmentQuery, setEquipmentQuery] = useState("");
   const [beginner, setBeginner] = useState(false);
+  const [editingEquipment, setEditingEquipment] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [register, setRegister] = useState(false);
@@ -90,6 +113,12 @@ export default function App() {
   const busyRef = useRef(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [trainWorkouts, setTrainWorkouts] = useState<Workout[]>([]);
+  const [trainLoading, setTrainLoading] = useState(true);
+  const [trainError, setTrainError] = useState("");
+  const [trainReload, setTrainReload] = useState(0);
+  const sessionInputs = useRef<Record<string, Record<string, {weight: string; reps: string}>>>({});
+  const [creation, setCreation] = useState<WorkoutBuilderValue | null>(null);
 
   async function run(action: () => Promise<void>) {
     if (busyRef.current) return;
@@ -115,16 +144,36 @@ export default function App() {
   async function initialize(account: User) {
     setReady(false);
     setUser(account);
-    const [exercises, saved] = await Promise.all([
+    setTrainWorkouts([]);
+    setTrainLoading(true);
+    setTrainError("");
+    setCreation(null);
+    setSelectedAlternativeId(null);
+    setGuide(null);
+    setStrengthExerciseId(null);
+    setDetailId(null);
+    setSavedReceipt(null);
+    setHistoryBrowseState(newHistoryBrowseState());
+    setConsistencyMonth(currentHistoryMonth());
+    setProgressOrigin("progressHome");
+    setProgressView("progressHome");
+    setEditingEquipment(false);
+    setAvailable(defaultEquipmentSettings().equipment);
+    setBeginner(false);
+    const [exercises, saved, gymSetup] = await Promise.all([
       api<Exercise[]>("/exercises"),
       loadDraft(account.id),
+      loadEquipmentSettings(account.id),
     ]);
     setCatalog(exercises);
-    setHistory(await api<Workout[]>("/workouts"));
+    setAvailable(gymSetup.equipment);
+    setBeginner(gymSetup.beginnerOnly);
+    sessionInputs.current = {[saved.key]: {...saved.session?.inputs}};
     setDraft(saved);
     draftRef.current = saved;
     setSelected(saved.exercises[0]?.exerciseId ?? null);
     setScreen(saved.pending ? "review" : "home");
+    setActiveTab("train");
     setReady(true);
   }
   async function boot() {
@@ -148,7 +197,24 @@ export default function App() {
     void boot();
   }, []);
 
-  // Serialize device writes; a save waits until its retry key and exact payload are durable.
+  useEffect(() => {
+    if (!ready || !user || screen !== "home") return;
+    let cancelled = false;
+    setTrainLoading(true);
+    setTrainError("");
+    setTrainWorkouts([]);
+    void api<Workout[]>("/workouts")
+      .then(workouts => {
+        if (!cancelled) setTrainWorkouts([...workouts].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id));
+      })
+      .catch(failure => {
+        if (!cancelled) setTrainError(failure instanceof Error ? failure.message : "Saved workouts could not be loaded.");
+      })
+      .finally(() => { if (!cancelled) setTrainLoading(false); });
+    return () => { cancelled = true; };
+  }, [ready, user?.id, screen, trainReload]);
+
+  // Save local changes in order. Keep the retry key and workout data before sending.
   async function updateDraft(value: Draft) {
     if (!user) return;
     const owner = user.id;
@@ -158,15 +224,6 @@ export default function App() {
     await writes.current;
     draftRef.current = value;
     setDraft(value);
-  }
-  function editDraft(change: (value: Draft) => Draft) {
-    void run(async () => {
-      if (draftRef.current.pending)
-        throw new Error(
-          "Confirm the pending save before editing this workout.",
-        );
-      await updateDraft(change(draftRef.current));
-    });
   }
   async function authenticate() {
     await run(async () => {
@@ -180,27 +237,128 @@ export default function App() {
     });
   }
   const exercise = catalog.find((e) => e.id === selected);
-  const entry = draft.exercises.find((e) => e.exerciseId === selected);
   const equipment = [...new Set(catalog.flatMap((e) => e.requiredEquipment))];
   const exerciseName = (id: number) =>
     catalog.find((e) => e.id === id)?.name || `Exercise ${id}`;
   function navigate(next: Screen) {
+    if (next === "progress" || next === "progressHome") setProgressView("progressHome");
+    else if (next === "consistency") setProgressView("consistency");
+    if (next === "home") setActiveTab("train");
+    else if (["create", "workout", "review", "saved", "alternatives", "guide"].includes(next))
+      setActiveTab("train");
+    else if (next === "progress" || next === "progressHome" || next === "strengthDetail" || next === "consistency" || next === "consistencyDetail") setActiveTab("progress");
+    else if (next === "profile") setActiveTab("you");
     setError("");
     setNotice("");
     setScreen(next);
-    setEditing(null);
+    setEditingEquipment(false);
   }
-  function addExercise(id: number) {
-    editDraft((d) => ({
-      ...d,
-      exercises: d.exercises.some((e) => e.exerciseId === id)
-        ? d.exercises
-        : [...d.exercises, { exerciseId: id, sets: [] }],
-    }));
-    setSelected(id);
-    setEditing(null);
-    setWeight("");
-    setReps("");
+  function selectTab(tab: MainTab) {
+    if (busyRef.current) return;
+    if (tab === activeTab) {
+      if (tab === "progress" && ["history", "detail", "strengthDetail", "consistencyDetail"].includes(screen))
+        navigate(progressView);
+      else if (tab === "you" && screen === "weeklyGoal") navigate("profile");
+      return;
+    }
+    if (screen === "workout") {
+      void run(async () => {
+        const current = draftRef.current;
+        const session = current.session || resumeDraft(current).session!;
+        await updateDraft({...current, session: {...session, inputs: {...sessionInputs.current[current.key]}}});
+        navigate(tab === "progress" ? progressView : tab === "you" ? "profile" : "home");
+      });
+      return;
+    }
+    setActiveTab(tab);
+    navigate(
+      tab === "train" ? (draftRef.current.pending ? "review" : creation ? "create" : "home") :
+      tab === "progress" ? progressView : "profile",
+    );
+  }
+  const trainTemplate = trainWorkouts.find(workout => workout.exercises.some(item => item.sets.length > 0));
+  const templateExercises = trainTemplate?.exercises.filter(item => item.sets.length > 0) || [];
+  const templateDate = trainTemplate ? new Date(`${trainTemplate.date}T12:00:00`).toLocaleDateString(undefined, {day: "numeric", month: "short"}) : "";
+  const historyWorkoutCard = trainTemplate ? {
+    id: String(trainTemplate.id),
+    name: `Workout · ${templateDate}`,
+    summaryLabel: `${templateExercises.length} exercises · ${templateExercises.reduce((sum, item) => sum + item.sets.length, 0)} sets`,
+    exercisePreview: templateExercises.slice(0, 3).map((item, index) => ({
+      id: String(item.exerciseId),
+      orderLabel: String(index + 1).padStart(2, "0"),
+      name: exerciseName(item.exerciseId),
+      targetLabel: item.sets.every(set => set.reps === item.sets[0].reps) ? `${item.sets.length} × ${item.sets[0].reps}` : `${item.sets.length} sets`,
+    })),
+    remainingExercisesLabel: templateExercises.length > 3 ? `+ ${templateExercises.slice(3).map(item => exerciseName(item.exerciseId)).join(", ")}` : undefined,
+  } : null;
+  const plannedWorkoutCard = draft.plan?.ready ? {
+    id: draft.key,
+    name: draft.plan.name,
+    summaryLabel: `${draft.plan.targets.length} exercises · ${draft.plan.targets.reduce((sum, item) => sum + item.sets, 0)} target sets · On this device`,
+    exercisePreview: draft.plan.targets.slice(0, 3).map((item, index) => ({
+      id: String(item.exerciseId), orderLabel: String(index + 1).padStart(2, "0"),
+      name: exerciseName(item.exerciseId), targetLabel: `${item.sets} × ${item.reps}`,
+    })),
+    remainingExercisesLabel: draft.plan.targets.length > 3 ? `+ ${draft.plan.targets.slice(3).map(item => exerciseName(item.exerciseId)).join(", ")}` : undefined,
+  } : null;
+  const savedWorkoutCard = plannedWorkoutCard || historyWorkoutCard;
+  const plannedTarget = draft.plan?.targets.find(item => item.exerciseId === selected);
+  const swapTarget = workoutTargets(draft).find(item => item.exerciseId === selected);
+  const swapSetsRemaining = swapTarget ? Math.max(0, swapTarget.sets - (draft.exercises.find(item => item.exerciseId === selected)?.sets.length || 0)) : null;
+  const initials = user?.email.split("@")[0].split(/[.\s_-]+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase() || "U";
+
+  async function saveCreatedPlan() {
+    if (busyRef.current) throw new Error("Please wait for the current change to finish.");
+    if (!creation || !creation.name.trim() || !creation.exercises.length || creation.exercises.some(item => !validTarget(item.sets) || !validTarget(item.reps) || !catalog.some(exercise => exercise.id === item.exerciseId)) || new Set(creation.exercises.map(item => item.exerciseId)).size !== creation.exercises.length)
+      throw new Error("Check the workout name, exercises, sets and reps.");
+    if (draftRef.current.pending || (draftRef.current.exercises.length && !draftRef.current.plan?.ready)) throw new Error("Finish your current workout before saving a new plan.");
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      await updateDraft({
+        ...newDraft(),
+        exercises: creation.exercises.map(item => ({exerciseId: item.exerciseId, sets: []})),
+        plan: {name: creation.name.trim(), ready: true, targets: creation.exercises.map(item => ({exerciseId: item.exerciseId, sets: Number(item.sets), reps: Number(item.reps)}))},
+      });
+      setCreation(null);
+      setSelected(null);
+      setWeight("");
+      setReps("");
+      navigate("home");
+    } finally { busyRef.current = false; setBusy(false); }
+  }
+
+  async function startSavedWorkout(id: string) {
+    if (busyRef.current) throw new Error("Please wait for the current change to finish.");
+    const current = draftRef.current;
+    if (current.plan?.ready && current.key === id) {
+      if (current.plan.targets.some(item => !catalog.some(exercise => exercise.id === item.exerciseId))) throw new Error("An exercise is no longer available. Edit the plan before starting.");
+      busyRef.current = true;
+      setBusy(true);
+      try {
+        await updateDraft(resumeDraft({...current, date: newDraft().date, plan: {...current.plan, ready: false}}));
+        setSelected(current.exercises[0].exerciseId);
+        setWeight("");
+        setReps(String(current.plan.targets[0].reps));
+        navigate("workout");
+      } finally { busyRef.current = false; setBusy(false); }
+      return;
+    }
+    if (draftRef.current.exercises.length || draftRef.current.pending) throw new Error("Resume your current workout first.");
+    if (!trainTemplate || String(trainTemplate.id) !== id) throw new Error("This saved workout is no longer available. Reload and try again.");
+    if (templateExercises.some(item => !catalog.some(exercise => exercise.id === item.exerciseId))) throw new Error("An exercise in this workout is no longer available. Create a new workout instead.");
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      await updateDraft(resumeDraft({...newDraft(), plan: {name: `Workout · ${templateDate}`, ready: false, targets: templateExercises.map(item => ({exerciseId: item.exerciseId, sets: item.sets.length, reps: item.sets[0].reps}))}, exercises: templateExercises.map(item => ({exerciseId: item.exerciseId, sets: []}))}));
+      setSelected(templateExercises[0].exerciseId);
+      setWeight("");
+      setReps("");
+      navigate("workout");
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
   }
   async function showAlternatives() {
     await run(async () => {
@@ -209,51 +367,84 @@ export default function App() {
         `/exercises/${exercise.id}/alternatives?equipment=${available.map(encodeURIComponent).join(",")}&beginnerOnly=${beginner}`,
       );
       setAlternatives(result);
+      setSelectedAlternativeId(id => screen === "alternatives" && result.some(item => String(item.exerciseId) === id) ? id : null);
       navigate("alternatives");
     });
   }
+  async function saveGymSetup(settings: EquipmentSettings) {
+    if (busyRef.current) throw new Error("Please wait for the current change to finish.");
+    if (!user) throw new Error("Please sign in again before saving your gym setup.");
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      const result = screen === "alternatives" && exercise
+        ? await api<Alternative[]>(`/exercises/${exercise.id}/alternatives?equipment=${settings.equipment.map(encodeURIComponent).join(",")}&beginnerOnly=${settings.beginnerOnly}`)
+        : null;
+      await saveEquipmentSettings(user.id, settings);
+      setAvailable(settings.equipment);
+      setBeginner(settings.beginnerOnly);
+      if (result) {
+        setAlternatives(result);
+        setSelectedAlternativeId(id => result.some(item => String(item.exerciseId) === id) ? id : null);
+      }
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+  async function changeActiveWorkout(value: Draft) {
+    if (busyRef.current) throw new Error("Please wait for the current change to finish.");
+    if (draftRef.current.pending) throw new Error("Confirm the pending save before changing this workout.");
+    busyRef.current = true;
+    setBusy(true);
+    try { await updateDraft(value); }
+    finally {busyRef.current = false; setBusy(false);}
+  }
   async function save() {
-    await run(async () => {
+    if (busyRef.current) throw new Error("Please wait for the current change to finish.");
+    busyRef.current = true;
+    setBusy(true);
+    try {
       const current = draftRef.current;
-      if (!payload(current).exercises.length)
-        throw new Error("Log at least one set before saving.");
-      const pending = { ...current, pending: true };
+      if (!payload(current).exercises.length) throw new Error("Log at least one set before saving.");
+      const pending = {...pauseDraft(current), pending: true};
       await updateDraft(pending);
       let saved: Workout;
       try {
-        saved = await api<Workout>("/workouts", {
-          method: "POST",
-          body: payload(pending),
-          key: pending.key,
-        });
+        saved = await api<Workout>("/workouts", {method: "POST", body: payload(pending), key: pending.key});
       } catch (failure) {
-        // Explicit validation rejection cannot have committed; ambiguous failures retain the frozen payload.
-        if (failure instanceof ApiError && failure.status === 400)
-          await updateDraft({ ...pending, pending: false });
+        // Invalid data was not saved. For other errors, keep the same data for a retry.
+        if (failure instanceof ApiError && failure.status === 400) await updateDraft({...pending, pending: false});
         throw failure;
       }
-      await updateDraft(newDraft());
-      setDetail(saved);
-      setHistory((previous) => [
-        saved,
-        ...previous.filter((w) => w.id !== saved.id),
-      ]);
+      const receipt = buildSavedWorkoutReceipt(saved);
+      await updateDraft(resetWorkout(current));
+      setDetailId(saved.id);
+      setSavedReceipt(receipt);
       setSelected(null);
-      navigate("detail");
-      setNotice("Workout saved.");
-    });
+      navigate("saved");
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 401) {
+        await storeToken(null);
+        setUser(null);
+        setReady(false);
+      }
+      throw failure;
+    } finally {busyRef.current = false; setBusy(false);}
   }
   async function showHistory() {
-    await run(async () => {
-      setHistory(await api<Workout[]>("/workouts"));
-      navigate("history");
-    });
+    setProgressOrigin(screen === "consistency" ? "consistency" : "progressHome");
+    navigate("history");
   }
   async function showProgress(id: number) {
-    await run(async () => {
-      setProgress(await api<Progress>(`/progress/${id}`));
-      navigate("progress");
-    });
+    setStrengthExerciseId(id);
+    setProgressOrigin("progressHome");
+    navigate("progress");
+  }
+  async function openStrengthWorkout(id: number) {
+    setProgressOrigin("progressHome");
+    setDetailId(id);
+    navigate("strengthDetail");
   }
   async function logout() {
     await run(async () => {
@@ -263,9 +454,9 @@ export default function App() {
       setUser(null);
       setReady(false);
       setCatalog([]);
-      setHistory([]);
-      setDetail(null);
-      setProgress(null);
+      setDetailId(null);
+      setSavedReceipt(null);
+      setStrengthExerciseId(null);
       setDraft(newDraft());
     });
   }
@@ -295,11 +486,7 @@ export default function App() {
           contentContainerStyle={styles.auth}
           keyboardShouldPersistTaps="handled"
         >
-          <Text style={styles.brand}>◈ SpotMe</Text>
-          <View style={styles.authAccent}>
-            <Text style={{ fontSize: 44, color: colors.green }}>↗</Text>
-            <Text style={styles.link}>A LITTLE STRONGER, EVERY DAY</Text>
-          </View>
+          <Text style={styles.brand}>SPOTME / PRIVATE BETA</Text>
           <Text accessibilityRole="header" style={styles.title}>
             Show up. Get stronger.
           </Text>
@@ -313,6 +500,8 @@ export default function App() {
           <TextInput
             accessibilityLabel="Email"
             placeholder="Email"
+            placeholderTextColor={colors.muted}
+            selectionColor={colors.green}
             value={email}
             onChangeText={setEmail}
             autoCapitalize="none"
@@ -323,6 +512,8 @@ export default function App() {
           <TextInput
             accessibilityLabel="Password"
             placeholder="Password"
+            placeholderTextColor={colors.muted}
+            selectionColor={colors.green}
             secureTextEntry
             value={password}
             onChangeText={setPassword}
@@ -361,8 +552,8 @@ export default function App() {
             />
           )}
           <Text style={styles.small}>
-            Your next chapter starts with one session. All training weights in
-            pounds (lb).
+            Use one weight unit throughout: pounds (lb). Native sessions last up
+            to 7 days; browser sessions stay in this tab.
           </Text>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -390,785 +581,80 @@ export default function App() {
     );
 
   let content: React.ReactNode;
-  const totalSets = draft.exercises.reduce((n, e) => n + e.sets.length, 0);
-  const todayLabel = new Date().toLocaleDateString(undefined, {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  });
   if (screen === "home")
-    content = (
-      <>
-        <Text style={styles.eyebrow}>{todayLabel.toUpperCase()}</Text>
-        <Text accessibilityRole="header" style={styles.title}>
-          Hey {user.email.split("@")[0]}. You’ve got this.
-        </Text>
-        <Text style={styles.body}>
-          A little stronger, one session at a time.
-        </Text>
-        <View style={[styles.hero, { padding: 0, overflow: "hidden" }]}>
-          <Image
-            source={require("./src/assets/workout-hero.jpg")}
-            style={{ height: 180, width: "100%", opacity: 0.72 }}
-            accessibilityLabel="Strength training in a gym"
-          />
-          <View style={{ padding: 20, gap: 14 }}>
-            <Text style={styles.heroEyebrow}>YOUR NEXT SESSION</Text>
-            <Text style={styles.heroTitle}>
-              {draft.exercises.length
-                ? "Your workout, your pace."
-                : "Build your strength."}
-            </Text>
-            <Text style={styles.heroText}>
-              {draft.exercises.length
-                ? `${draft.exercises.length} exercises · ${totalSets} sets logged`
-                : "Choose your exercises · Move at your pace"}
-            </Text>
-            {draft.exercises.slice(0, 4).map((e, i) => (
-              <View key={e.exerciseId} style={styles.between}>
-                <Text style={styles.heroText}>
-                  {String(i + 1).padStart(2, "0")} {exerciseName(e.exerciseId)}
-                </Text>
-                <Text style={styles.heroText}>{e.sets.length} sets</Text>
-              </View>
-            ))}
-            <Button
-              label={
-                draft.exercises.length
-                  ? "Continue workout  →"
-                  : "Let’s get moving  →"
-              }
-              onPress={() => navigate(draft.pending ? "review" : "workout")}
-            />
-          </View>
-        </View>
-        <View style={styles.between}>
-          <Text style={styles.heading}>Showing up adds up</Text>
-          <Pressable
-            onPress={() => {
-              void showHistory();
-            }}
-          >
-            <Text style={styles.link}>View history →</Text>
-          </Pressable>
-        </View>
-        <View style={styles.softCard}>
-          <Text style={styles.metric}>{history.length}</Text>
-          <View style={{ flex: 1, gap: 6 }}>
-            <Text style={styles.heading}>Every visit counts.</Text>
-            <Text style={styles.small}>
-              {history.length
-                ? "Look how far you’ve come. Keep showing up."
-                : "Your first session is a fresh start."}
-            </Text>
-          </View>
-        </View>
-        <View style={styles.between}>
-          <Text style={styles.heading}>A win worth noticing</Text>
-          <Pressable
-            onPress={() => {
-              if (catalog[0]) void showProgress(catalog[0].id);
-            }}
-          >
-            <Text style={styles.link}>See progress →</Text>
-          </Pressable>
-        </View>
-        <View style={styles.card}>
-          <Text style={styles.heading}>Small steps. Real strength.</Text>
-          <Text style={styles.body}>
-            Your logged sessions tell your story. See your strength grow, one
-            workout at a time.
-          </Text>
-        </View>
-        <Pressable
-          style={styles.softCard}
-          onPress={() => navigate("equipment")}
-        >
-          <Text style={styles.heading}>Your gym, set up for you</Text>
-          <Text style={styles.link}>Edit equipment →</Text>
-        </Pressable>
-      </>
-    );
-  else if (screen === "consistency") {
-    const [year, month] = calendarMonth.split("-").map(Number);
-    const start = new Date(year, month - 1, 1);
-    const offset = (start.getDay() + 6) % 7;
-    const dayCount = new Date(year, month, 0).getDate();
-    const dateKey = (day: number) =>
-      `${calendarMonth}-${String(day).padStart(2, "0")}`;
-    const monthKey = (offset: number) => {
-      const d = new Date(year, month - 1 + offset, 1);
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    };
-    const weeks = Array.from(
-      { length: Math.ceil((offset + dayCount) / 7) },
-      (_, w) => ({
-        id: String(w),
-        days: Array.from({ length: 7 }, (_, d) => {
-          const day = w * 7 + d - offset + 1;
-          if (day < 1 || day > dayCount) return null;
-          const date = dateKey(day);
-          const sessions = history.filter((s) => s.date === date);
-          return {
-            date,
-            dayLabel: String(day),
-            accessibilityLabel: `${date}, ${sessions.length} workouts`,
-            activity: (sessions.length > 1
-              ? "high"
-              : sessions.length
-                ? "medium"
-                : "none") as "high" | "medium" | "none",
-            isToday: date === newDraft().date,
-            isFuture: date > newDraft().date,
-            sessionIds: sessions.map((s) => String(s.id)),
-          };
-        }),
-      }),
-    );
-    const monthly = history.filter((w) => w.date.startsWith(calendarMonth));
-    content = (
-      <>
-        <Text style={styles.title}>Every visit counts.</Text>
-        <View style={styles.tabs}>
-          <Pressable
-            style={styles.activeSegment}
-            onPress={() => {
-              if (catalog[0]) void showProgress(catalog[0].id);
-            }}
-          >
-            <Text style={styles.small}>Strength</Text>
-          </Pressable>
-          <View style={styles.activeSegment}>
-            <Text style={styles.link}>Consistency</Text>
-          </View>
-        </View>
-        <View style={styles.softCard}>
-          <Text style={styles.metric}>{monthly.length}</Text>
-          <Text style={styles.body}>workouts this month</Text>
-        </View>
-        <CalendarView
-          calendar={{
-            monthLabel: start.toLocaleDateString(undefined, {
-              month: "long",
-              year: "numeric",
-            }),
-            previousMonthId: monthKey(-1),
-            nextMonthId: monthKey(1),
-            weeks,
-          }}
-          onChangeMonth={setCalendarMonth}
-          onViewDay={(date, ids) => {
-            if (ids.length === 1)
-              void run(async () => {
-                setDetail(await api<Workout>(`/workouts/${ids[0]}`));
-                navigate("detail");
-              });
-            else if (ids.length > 1) {
-              setNotice(`Sessions on ${date}`);
-              navigate("history");
-            } else setNotice(`No saved workouts on ${date}.`);
-          }}
-        />
-        <Button
-          label="All workout history"
-          variant="secondary"
-          onPress={() => {
-            void showHistory();
-          }}
-        />
-      </>
-    );
-  } else if (screen === "profile")
-    content = (
-      <>
-        <Text style={styles.eyebrow}>YOUR SPACE</Text>
-        <Text style={styles.title}>Keep showing up.</Text>
-        <View style={styles.card}>
-          <Text style={styles.heading}>{user.email}</Text>
-          <Text style={styles.body}>
-            Your training. Your progress. Your pace.
-          </Text>
-        </View>
-        <Button
-          label="Form Analysis · Bodyweight Squat"
-          variant="secondary"
-          onPress={() => {
-            setFormCoachBack("profile");
-            navigate("form-coach");
-          }}
-        />
-        <Button
-          label="Your gym setup"
-          variant="secondary"
-          onPress={() => navigate("equipment")}
-        />
-        <Button
-          label="Workout history"
-          variant="secondary"
-          onPress={() => {
-            void showHistory();
-          }}
-        />
-        <View style={styles.softCard}>
-          <Text style={styles.body}>
-            All workout weights are recorded in pounds (lb).
-          </Text>
-        </View>
-        <Button
-          label="Sign out"
-          variant="text"
-          onPress={() => {
-            void logout();
-          }}
-        />
-      </>
-    );
-  else if (screen === "equipment")
-    content = (
-      <>
-        <Text style={styles.title}>What’s at your gym?</Text>
-        <Text style={styles.body}>
-          Choose the equipment your gym has. We’ll use it to find swaps that
-          fit.
-        </Text>
-        <View style={styles.softCard}>
-          <View style={{ gap: 6, flex: 1 }}>
-            <Text style={styles.heading}>
-              Available doesn’t mean unoccupied.
-            </Text>
-            <Text style={styles.small}>
-              This is your gym’s inventory, not a live busy indicator. You can
-              swap when a machine is in use.
-            </Text>
-          </View>
-        </View>
-        <Text style={styles.heading}>
-          Currently selected · {available.length}
-        </Text>
-        <View style={styles.wrap}>
-          {available.map((e) => (
-            <Chip
-              key={e}
-              label={`✓ ${e}`}
-              selected
-              onPress={() => setAvailable(available.filter((v) => v !== e))}
-            />
-          ))}
-        </View>
-        <TextInput
-          accessibilityLabel="Search equipment"
-          placeholder="Search equipment"
-          value={equipmentQuery}
-          onChangeText={setEquipmentQuery}
-          style={styles.input}
-        />
-        {equipment
-          .filter((e) => e.toLowerCase().includes(equipmentQuery.toLowerCase()))
-          .map((e) => (
-            <Pressable
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: available.includes(e) }}
-              aria-checked={available.includes(e)}
-              key={e}
-              onPress={() =>
-                setAvailable(
-                  available.includes(e)
-                    ? available.filter((v) => v !== e)
-                    : [...available, e],
-                )
-              }
-              style={[
-                styles.equipmentRow,
-                available.includes(e) && { backgroundColor: colors.pale },
-              ]}
-            >
-              <Text style={styles.heading}>{e.replace(/_/g, " ")}</Text>
-              <Text style={styles.link}>
-                {available.includes(e) ? "✓" : "+"}
-              </Text>
-            </Pressable>
-          ))}
-        <Text style={styles.small}>
-          Your selections apply to swaps during this session.
-        </Text>
-        <Button label="✓  Use gym setup" onPress={() => navigate("workout")} />
-      </>
-    );
-  else if (screen === "workout")
-    content = (
-      <>
-        <Text accessibilityRole="header" style={styles.title}>
-          Your workout
-        </Text>
-        <View style={styles.hero}>
-          <Text style={styles.heroEyebrow}>IN PROGRESS</Text>
-          <Text style={styles.heroTitle}>One rep at a time.</Text>
-          <View style={styles.track}>
-            <View
-              style={[
-                styles.bar,
-                {
-                  width: `${Math.min(100, (totalSets / Math.max(1, draft.exercises.length * 3)) * 100)}%`,
-                  backgroundColor: colors.lime,
-                },
-              ]}
-            />
-          </View>
-          <Text style={styles.heroText}>
-            {totalSets} sets logged · {draft.exercises.length} exercises ·{" "}
-            {draft.date}
-          </Text>
-        </View>
-        <Text style={styles.heading}>Choose an exercise</Text>
-        <View style={styles.wrap}>
-          {catalog.map((e) => (
-            <Chip
-              key={e.id}
-              label={e.name}
-              selected={selected === e.id}
-              disabled={busy || draft.pending}
-              onPress={() => addExercise(e.id)}
-            />
-          ))}
-        </View>
-        {entry && exercise && (
-          <>
-            <WorkoutForm
-              key={exercise.id}
-              exercise={{
-                id: String(exercise.id),
-                name: exercise.name,
-                position: draft.exercises.indexOf(entry) + 1,
-                totalExercises: draft.exercises.length,
-                targetLabel: exercise.muscleGroup,
-                loadLabel: "External load in lb",
-                previousSessionLabel: "View previous sessions from Progress",
-                sets: entry.sets.map((s, i) => ({
-                  ...s,
-                  id: String(i),
-                  number: i + 1,
-                })),
-                nextSetNumber: editing === null ? entry.sets.length + 1 : null,
-                draft: { weight, reps },
-              }}
-              weight={weight}
-              reps={reps}
-              busy={busy}
-              disabled={draft.pending}
-              onWeightChange={setWeight}
-              onRepsChange={setReps}
-              onEditSet={(set) => {
-                setEditing(Number(set.id));
-                setWeight(String(set.weight));
-                setReps(String(set.reps));
-              }}
-              onSwap={() => {
-                void showAlternatives();
-              }}
-              onGuide={() => {
-                setNotice(exercise.instructions);
-              }}
-              onSubmit={(set) => {
-                editDraft((d) => ({
-                  ...d,
-                  exercises: d.exercises.map((e) =>
-                    e.exerciseId === exercise.id
-                      ? { ...e, sets: [...e.sets, set] }
-                      : e,
-                  ),
-                }));
-              }}
-            />
-            {exercise.name.toLowerCase() === "bodyweight squat" && (
-              <Button
-                label="Review video form"
-                variant="secondary"
-                onPress={() => {
-                  setFormCoachBack("workout");
-                  navigate("form-coach");
-                }}
-              />
-            )}
-            {editing !== null && (
-              <View style={styles.card}>
-                <Text style={styles.heading}>Edit set {editing + 1}</Text>
-                <NumberField
-                  label="Weight (lb)"
-                  value={weight}
-                  onChange={setWeight}
-                  disabled={busy}
-                />
-                <NumberField
-                  label="Reps"
-                  value={reps}
-                  onChange={setReps}
-                  integer
-                  disabled={busy}
-                />
-                <Button
-                  label="Save edited set"
-                  disabled={
-                    !!validateSetInput(weight, reps).weight ||
-                    !!validateSetInput(weight, reps).reps ||
-                    busy
-                  }
-                  onPress={() => {
-                    editDraft((d) => ({
-                      ...d,
-                      exercises: d.exercises.map((e) =>
-                        e.exerciseId === selected
-                          ? {
-                              ...e,
-                              sets: e.sets.map((s, i) =>
-                                i === editing
-                                  ? {
-                                      weight: Number(weight),
-                                      reps: Number(reps),
-                                    }
-                                  : s,
-                              ),
-                            }
-                          : e,
-                      ),
-                    }));
-                    setEditing(null);
-                  }}
-                />
-                <Button
-                  label="Remove this set"
-                  variant="danger"
-                  onPress={() => {
-                    editDraft((d) => ({
-                      ...d,
-                      exercises: d.exercises.map((e) =>
-                        e.exerciseId === selected
-                          ? {
-                              ...e,
-                              sets: e.sets.filter((_, i) => i !== editing),
-                            }
-                          : e,
-                      ),
-                    }));
-                    setEditing(null);
-                  }}
-                />
-              </View>
-            )}
-            <View style={styles.between}>
-              <Text style={styles.heading}>Equipment busy?</Text>
-              <Pressable onPress={() => navigate("equipment")}>
-                <Text style={styles.link}>Gym setup →</Text>
-              </Pressable>
-            </View>
-            <Text style={styles.body}>
-              Keep your flow. Find a swap with equipment at your gym.
-            </Text>
-            <Chip
-              label="Beginner alternatives only"
-              selected={beginner}
-              onPress={() => setBeginner(!beginner)}
-            />
-            <Button
-              label="Find alternatives"
-              busy={busy}
-              onPress={() => {
-                void showAlternatives();
-              }}
-            />
-          </>
-        )}
-        <Text style={styles.heading}>Logged so far</Text>
-        {draft.exercises
-          .filter((e) => e.sets.length)
-          .map((e) => (
-            <Text key={e.exerciseId} style={styles.body}>
-              {exerciseName(e.exerciseId)} · {e.sets.length} sets
-            </Text>
-          ))}
-        <Button
-          label="Review & finish"
-          variant="secondary"
-          disabled={!payload(draft).exercises.length || busy}
-          onPress={() => navigate("review")}
-        />
-      </>
-    );
-  else if (screen === "review")
-    content = (
-      <>
-        <Text accessibilityRole="header" style={styles.title}>
-          Review & finish
-        </Text>
-        <Text style={styles.body}>
-          {draft.date} · {number(volume(draft))} lb total volume
-        </Text>
-        {payload(draft).exercises.map((e) => (
-          <View key={e.exerciseId} style={styles.card}>
-            <Text style={styles.heading}>{exerciseName(e.exerciseId)}</Text>
-            <View style={styles.between}>
-              <Text style={styles.small}>SET</Text>
-              <Text style={styles.small}>LB × REPS</Text>
-              <Text style={styles.small}>STATUS</Text>
-            </View>
-            {e.sets.map((s, i) => (
-              <View key={i} style={styles.setLine}>
-                <Text style={styles.body}>{i + 1}</Text>
-                <Text style={styles.body}>
-                  {number(s.weight)} × {s.reps}
-                </Text>
-                <Text style={styles.link}>✓ Completed</Text>
-              </View>
-            ))}
-          </View>
-        ))}
-        {draft.pending && (
-          <Text style={styles.body}>
-            A save is awaiting confirmation. Retry to confirm it safely; this
-            will not create a duplicate.
-          </Text>
-        )}
-        <Button
-          label={
-            draft.pending ? "Confirm pending save" : "Finish workout & save"
-          }
-          busy={busy}
-          onPress={() => {
-            void save();
-          }}
-        />
-        <Button
-          label="Keep training"
-          variant="text"
-          disabled={draft.pending || busy}
-          onPress={() => navigate("workout")}
-        />
-      </>
-    );
-  else if (screen === "history")
-    content = (
-      <>
-        <Text accessibilityRole="header" style={styles.title}>
-          Every session, saved.
-        </Text>
-        <Text style={styles.body}>Your workout history, newest first.</Text>
-        <View style={styles.softCard}>
-          <Text style={styles.metric}>{history.length}</Text>
-          <Text style={styles.body}>completed sessions</Text>
-        </View>
-        {!history.length && (
-          <Text style={styles.body}>
-            No workouts yet. Your first saved workout will appear here.
-          </Text>
-        )}
-        {history.map((w) => (
-          <View key={w.id} style={styles.card}>
-            <Text style={styles.heading}>{w.date}</Text>
-            <Text style={styles.body}>
-              {w.exercises.map((e) => exerciseName(e.exerciseId)).join(", ")} ·{" "}
-              {number(volume(w))} lb volume
-            </Text>
-            <Button
-              label={`View workout ${w.id}`}
-              variant="text"
-              onPress={() => {
-                void run(async () => {
-                  setDetail(await api<Workout>(`/workouts/${w.id}`));
-                  navigate("detail");
-                });
-              }}
-            />
-          </View>
-        ))}
-      </>
-    );
-  else if (screen === "detail" && detail)
-    content = (
-      <>
-        <Text accessibilityRole="header" style={styles.title}>
-          Workout saved
-        </Text>
-        <Text style={styles.eyebrow}>{detail.date}</Text>
-        <View style={styles.hero}>
-          <Text style={styles.heroEyebrow}>✓ SAVED · COMPLETED</Text>
-          <Text style={styles.heroTitle}>{number(volume(detail))} lb</Text>
-          <Text style={styles.heroText}>
-            total training volume · {detail.exercises.length} exercises ·{" "}
-            {detail.exercises.reduce((n, e) => n + e.sets.length, 0)} completed
-            sets
-          </Text>
-        </View>
-        <Text style={styles.heading}>What you actually did</Text>
-        <Text style={styles.small}>
-          Your completed sets, saved to your history.
-        </Text>
-        {detail.exercises.map((e) => (
-          <View key={e.exerciseId} style={styles.card}>
-            <Text style={styles.heading}>{exerciseName(e.exerciseId)}</Text>
-            <View style={styles.between}>
-              <Text style={styles.small}>SET</Text>
-              <Text style={styles.small}>LB × REPS</Text>
-              <Text style={styles.small}>STATUS</Text>
-            </View>
-            {e.sets.map((s, i) => (
-              <View key={i} style={styles.setLine}>
-                <Text style={styles.body}>{i + 1}</Text>
-                <Text style={styles.body}>
-                  {number(s.weight)} × {s.reps}
-                </Text>
-                <Text style={styles.link}>✓ Completed</Text>
-              </View>
-            ))}
-            <Button
-              label={`See progress for ${exerciseName(e.exerciseId)}`}
-              variant="text"
-              onPress={() => {
-                void showProgress(e.exerciseId);
-              }}
-            />
-          </View>
-        ))}
-        <Button
-          label="View workout history"
-          onPress={() => {
-            void showHistory();
-          }}
-        />
-      </>
-    );
-  else if (screen === "progress" && progress) {
-    const max = Math.max(
-      ...progress.points.map((p) => Number(p.estimatedOneRepMax || 0)),
-      1,
-    );
-    content = (
-      <>
-        <Text accessibilityRole="header" style={styles.title}>
-          Small steps. Real strength.
-        </Text>
-        <Text style={styles.heading}>{exerciseName(progress.exerciseId)}</Text>
-        <Text style={styles.body}>Your strength, session by session.</Text>
-        <View style={styles.tabs}>
-          <View style={styles.activeSegment}>
-            <Text style={styles.link}>Strength</Text>
-          </View>
-          <Pressable
-            style={styles.activeSegment}
-            onPress={() => {
-              void run(async () => {
-                setHistory(await api<Workout[]>("/workouts"));
-                navigate("consistency");
-              });
-            }}
-          >
-            <Text style={styles.small}>Consistency</Text>
-          </Pressable>
-        </View>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 8 }}
-        >
-          {catalog.map((e) => (
-            <Chip
-              key={e.id}
-              label={e.name}
-              selected={e.id === progress.exerciseId}
-              onPress={() => {
-                void showProgress(e.id);
-              }}
-            />
-          ))}
-        </ScrollView>
-        {progress.points.length > 0 && (
-          <View style={styles.card}>
-            <Text style={styles.small}>Estimated one-rep max</Text>
-            <Text style={styles.metric}>
-              {number(progress.records?.estimatedOneRepMax?.value)}{" "}
-              <Text style={styles.small}>lb</Text>
-            </Text>
-            <StrengthChart
-              points={progress.points.map((p) => ({
-                id: String(p.workoutId),
-                dateLabel: p.date,
-                value: Number(p.estimatedOneRepMax || 0),
-              }))}
-              minimum={0}
-              maximum={max * 1.1}
-              ticks={[0, max / 2, max].map((v) => ({
-                id: String(v),
-                value: v,
-                label: number(v),
-              }))}
-              dateLabels={progress.points
-                .filter((_, i) => i === 0 || i === progress.points.length - 1)
-                .map((p) => ({ id: String(p.workoutId), label: p.date }))}
-              accessibilityLabel="Estimated one-rep max over your saved sessions"
-            />
-          </View>
-        )}
-        {!progress.points.length && (
-          <Text style={styles.body}>
-            No logged sets yet. Save a workout with this exercise to start
-            tracking progress.
-          </Text>
-        )}
-        {progress.records && (
-          <View style={styles.softCard}>
-            <View style={{ gap: 10, flex: 1 }}>
-              <Text style={styles.heading}>A win worth noticing</Text>
-              <Text style={styles.body}>
-                Heaviest weight: {number(progress.records.maxWeight.value)} lb
-              </Text>
-              <Text style={styles.body}>
-                Best estimated 1RM:{" "}
-                {number(progress.records.estimatedOneRepMax?.value)} lb
-              </Text>
-              <Text style={styles.body}>
-                Best session volume:{" "}
-                {number(progress.records.maxWorkoutVolume.value)} lb
-              </Text>
-            </View>
-          </View>
-        )}
-        <Text style={styles.body}>
-          Estimated one-rep max over time. Zero external load has no estimate.
-        </Text>
-        <View style={styles.between}>
-          <Text style={styles.heading}>Recent sessions</Text>
-          <Pressable
-            onPress={() => {
-              void showHistory();
-            }}
-          >
-            <Text style={styles.link}>All workouts →</Text>
-          </Pressable>
-        </View>
-        {progress.points.map((p) => (
-          <View key={p.workoutId} style={styles.card}>
-            <Text style={styles.heading}>
-              {p.date} · Workout {p.workoutId}
-            </Text>
-            <Text style={styles.body}>
-              Estimated 1RM: {number(p.estimatedOneRepMax)} lb · Volume:{" "}
-              {number(p.volume)} lb
-            </Text>
-            <Text style={styles.small}>
-              Change from previous session: {number(p.oneRepMaxChange)} lb
-            </Text>
-          </View>
-        ))}
-      </>
-    );
-  } else content = null;
+    content = null;
+  else if (screen === "create") content = null;
+  else if (screen === "profile") content = null;
+  else if (screen === "progressHome" || screen === "progress") content = null;
+  else if (screen === "workout" || screen === "review") content = null;
+  else content = null;
 
   const specialized =
-    screen === "form-coach" ? (
+    screen === "profile" ? (
+      <ProfileScreen username={user.email.split("@")[0] || "You"}
+        equipment={available.map(item => item.replace(/[_-]/g, " "))}
+        squatInstructions={catalog.find(item => item.bodyweight && item.name.trim().toLowerCase() === "bodyweight squat")?.instructions}
+        busy={busy}
+        onEditEquipment={() => setEditingEquipment(true)}
+        onEditGoal={() => navigate("weeklyGoal")}
+        onViewHistory={() => {void showHistory();}}
+        onFormAnalysis={() => {setFormCoachBack("profile"); navigate("form-coach");}}
+        onSignOut={() => {void logout();}} />
+    ) : screen === "weeklyGoal" ? (
+      <WeeklyGoalScreen goal={null} onClose={() => navigate("profile")} />
+    ) : screen === "form-coach" ? (
       <FormCoachScreen onBack={() => navigate(formCoachBack)} />
+    ) : screen === "saved" && savedReceipt ? (
+      <WorkoutSavedScreen receipt={savedReceipt}
+        onViewSession={id => {setDetailId(Number(id)); navigate("detail");}}
+        onReturnToTrain={() => navigate("home")} />
+    ) : screen === "history" || screen === "detail" || screen === "strengthDetail" || screen === "consistencyDetail" ? (
+      <WorkoutHistoryFlow key={user.id} catalog={catalog}
+        browseState={historyBrowseState} onBrowseStateChange={setHistoryBrowseState}
+        initialWorkoutId={screen === "history" ? null : detailId}
+        focusExerciseId={screen === "strengthDetail" ? strengthExerciseId : null}
+        backLabel={activeTab === "you" ? "You" : activeTab === "progress" ? progressOrigin === "consistency" ? "Consistency" : "Strength" : "Train"}
+        onBack={() => navigate(activeTab === "you" ? "profile" : activeTab === "progress" ? progressOrigin : "home")}
+        onTrain={() => navigate("home")} onViewStrength={id => {void showProgress(id);}}
+        onUnauthorized={() => {void storeToken(null).then(() => {setUser(null); setReady(false);});}} />
+    ) : screen === "consistency" ? (
+      <ConsistencyCalendarScreen key={user.id} month={consistencyMonth} onChangeMonth={setConsistencyMonth}
+        onViewStrength={() => navigate("progressHome")} onViewHistory={() => {void showHistory();}}
+        onViewWorkout={id => {setDetailId(id); setProgressOrigin("consistency"); navigate("consistencyDetail");}}
+        onUnauthorized={() => {void storeToken(null).then(() => {setUser(null); setReady(false);});}} />
+    ) : screen === "progressHome" || screen === "progress" ? (
+      <StrengthProgressScreen key={user.id} catalog={catalog} exerciseId={strengthExerciseId}
+        onSelectExercise={setStrengthExerciseId}
+        onViewConsistency={() => navigate("consistency")}
+        onViewHistory={() => {void showHistory();}}
+        onViewSession={id => {void openStrengthWorkout(id);}}
+        onTrain={() => navigate("home")}
+        onUnauthorized={() => {void storeToken(null).then(() => {setUser(null); setReady(false);});}} />
+    ) : screen === "workout" ? (
+      <ActiveWorkoutScreen key={draft.key} draft={draft} catalog={catalog} selected={selected}
+        inputs={sessionInputs.current[draft.key] ||= {...draft.session?.inputs}}
+        onSelect={setSelected} onChange={changeActiveWorkout}
+        onBack={() => navigate("home")} onReview={() => navigate("review")} onSwap={showAlternatives}
+        onFormCoach={() => {setFormCoachBack("workout"); navigate("form-coach");}} />
+    ) : screen === "review" ? (
+      <WorkoutReviewScreen pending={draft.pending} workout={{
+        sessionId: draft.key, name: draft.plan?.name || "Your workout", durationLabel: elapsedLabel(draft),
+        volumeLabel: number(volume(draft)) + " lb", summaryLabel: payload(draft).exercises.length + " exercises · " + workoutCounts(draft).completed + " logged sets",
+        completedSets: workoutCounts(draft).completed, unit: "lb",
+        exercises: payload(draft).exercises.map(item => ({id: String(item.exerciseId), name: exerciseName(item.exerciseId),
+          performanceLabel: item.sets.map(set => number(set.weight) + " lb × " + set.reps).join(" · "), loadLabel: "External load in lb",
+          completedSets: item.sets.map((set, index) => ({...set, id: item.exerciseId + ":" + index, number: index + 1}))})),
+      }} onKeepTraining={() => {void run(async () => {await updateDraft(resumeDraft(draftRef.current)); navigate("workout");});}}
+      onSave={async id => {if (id !== draftRef.current.key) throw new Error("Reopen your current workout."); await save();}} />
     ) : screen === "alternatives" ? (
+      <View style={styles.flex}>
       <AlternativesModel
         originalExerciseName={exercise?.name || ""}
-        targetLabel={exercise?.muscleGroup || ""}
+        targetLabel={swapTarget ? `${swapTarget.sets} × ${swapTarget.reps}` : "No set target"}
         availableEquipment={available}
+        selectedExerciseId={selectedAlternativeId}
+        onSelectExercise={id => {setSelectedAlternativeId(id); setError("");}}
+        onEditEquipment={() => {if (!busyRef.current) setEditingEquipment(true);}}
         alternatives={alternatives.map((a, i) => ({
           id: String(a.exerciseId),
           rank: i + 1,
@@ -1178,20 +664,24 @@ export default function App() {
         }))}
         onBack={() => navigate("workout")}
         onViewGuide={(id) => {
-          setGuide(catalog.find((e) => e.id === Number(id)) || null);
+          const nextGuide = catalog.find(item => String(item.id) === id);
+          if (!nextGuide || !alternatives.some(item => String(item.exerciseId) === id)) {
+            setError("This exercise guide is unavailable. Choose another alternative.");
+            return;
+          }
+          setGuide(nextGuide);
           navigate("guide");
         }}
       />
+      </View>
     ) : screen === "guide" && guide ? (
       <ExerciseGuideScreen
         guide={{
           exerciseId: String(guide.id),
           name: guide.name,
           originalExerciseName: exercise?.name || "",
-          muscleEquipmentLabel: guide.muscleGroup,
-          targetLabel: "Use a comfortable load and range of motion.",
-          equipmentLabel: guide.requiredEquipment.join(", "),
-          loadInstructions: "All logged weight is external load in lb.",
+          targetLabel: swapTarget ? `${swapSetsRemaining} remaining sets × ${swapTarget.reps} reps` : "Choose sets and reps in your workout.",
+          loadLabel: "All logged weight is external load in lb.",
           cues: [{ id: "instructions", text: guide.instructions }],
         }}
         onBack={() => navigate("alternatives")}
@@ -1199,19 +689,25 @@ export default function App() {
         onUseExercise={async () => {
           if (draftRef.current.pending)
             throw new Error("Confirm the pending save first.");
-          await updateDraft({
-            ...draftRef.current,
-            exercises: [
-              ...draftRef.current.exercises.filter(
-                (e) => e.exerciseId !== selected || e.sets.length > 0,
-              ),
-              ...(draftRef.current.exercises.some(
-                (e) => e.exerciseId === guide.id,
-              )
-                ? []
-                : [{ exerciseId: guide.id, sets: [] }]),
-            ],
-          });
+          const current = draftRef.current;
+          if (guide.id === selected) {navigate("workout"); return;}
+          if (current.exercises.some(item => item.exerciseId === guide.id)) throw new Error("That exercise is already in this workout. Choose another replacement.");
+          const original = current.exercises.find(item => item.exerciseId === selected);
+          if (!original) throw new Error("The exercise to replace is no longer in your workout.");
+          const targets = workoutTargets(current);
+          const target = targets.find(item => item.exerciseId === selected);
+          const remainingSets = target ? Math.max(0, target.sets - original.sets.length) : 0;
+          if (target && remainingSets === 0) throw new Error("All sets for this exercise are logged. Choose an unfinished exercise to swap.");
+          const session = current.session || resumeDraft(current).session!;
+          await changeActiveWorkout({...current, session: {...session,
+            targets: target ? targets.flatMap(item => item.exerciseId !== selected ? [item] : [
+              ...(original.sets.length ? [{...item, sets: original.sets.length}] : []),
+              {...item, exerciseId: guide.id, sets: remainingSets},
+            ]) : targets,
+            substitutions: {...session.substitutions, [guide.id]: session.substitutions?.[String(selected)] || selected!},
+          }, exercises: current.exercises.flatMap(item => item.exerciseId !== selected ? [item] : [
+            ...(item.sets.length ? [item] : []), {exerciseId: guide.id, sets: []},
+          ])});
           setSelected(guide.id);
           setWeight("");
           setReps("");
@@ -1227,26 +723,57 @@ export default function App() {
       style={styles.root}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <StatusBar barStyle="dark-content" />
-      <View style={styles.nav}>
+      <StatusBar barStyle={mode === 'dark' ? 'light-content' : 'dark-content'} />
+      {!["home", "create", "workout", "review", "saved", "progressHome", "progress", "history", "detail", "strengthDetail", "consistency", "consistencyDetail", "profile", "weeklyGoal"].includes(screen) && <View style={styles.nav}>
         <Pressable
           accessibilityRole="button"
           onPress={() => navigate("home")}
           disabled={busy}
         >
-          <Text style={styles.brand}>◈ SpotMe</Text>
+          <Text style={styles.brand}>SPOTME</Text>
         </Pressable>
-        <Pressable
-          accessibilityLabel="Your profile"
-          onPress={() => navigate("profile")}
-          style={styles.avatar}
-        >
-          <Text style={styles.link}>
-            {user.email.slice(0, 2).toUpperCase()}
-          </Text>
-        </Pressable>
-      </View>
-      {specialized ? (
+        <Text style={styles.small}>PRIVATE BETA · LB</Text>
+      </View>}
+      {screen === "create" && creation ? (
+        <CreateWorkoutScreen value={creation} catalog={catalog} initials={initials} onChange={setCreation} onSave={saveCreatedPlan} onCancel={() => {setCreation(null); navigate("home");}} />
+      ) : screen === "home" ? (
+        <View style={styles.flex}>
+          <SavedWorkoutPlansScreen
+            plan={savedWorkoutCard}
+            initials={initials}
+            loading={!plannedWorkoutCard && trainLoading}
+            loadError={plannedWorkoutCard ? undefined : trainError}
+            onRetry={() => setTrainReload(value => value + 1)}
+            disabled={busy}
+            onStartWorkout={startSavedWorkout}
+            editLabel={plannedWorkoutCard ? "Edit plan" : "View saved workout"}
+            onEditPlan={() => {
+              if (draft.plan?.ready) {
+                setCreation({name: draft.plan.name, exercises: draft.plan.targets.map(item => ({exerciseId: item.exerciseId, sets: String(item.sets), reps: String(item.reps)}))});
+                navigate("create");
+              } else if (trainTemplate) {
+                setDetailId(trainTemplate.id);
+                navigate("detail");
+              }
+            }}
+            unfinishedWorkout={(draft.exercises.length || draft.pending) && !draft.plan?.ready ? {
+              exerciseLabel: draft.exercises.map(item => exerciseName(item.exerciseId)).join(", "),
+              completedSets: draft.exercises.reduce((sum, item) => sum + item.sets.length, 0),
+              pendingSave: draft.pending,
+            } : undefined}
+            onResumeWorkout={() => navigate(draft.pending ? "review" : "workout")}
+            onCreateWorkout={draft.plan?.ready ? undefined : () => {
+              if (draftRef.current.exercises.length || draftRef.current.pending || busyRef.current) return;
+              setSelected(null);
+              setWeight("");
+              setReps("");
+              setCreation({name: "", exercises: []});
+              navigate("create");
+            }}
+          />
+          {alert}
+        </View>
+      ) : specialized ? (
         <View style={styles.flex}>
           {specialized}
           {alert}
@@ -1256,6 +783,14 @@ export default function App() {
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
         >
+          {!["home", "progressHome", "profile"].includes(screen) && (
+            <Button
+              label={activeTab === "progress" ? "Back to Progress" : activeTab === "you" ? "Back to You" : "Back to Train"}
+              variant="text"
+              disabled={busy}
+              onPress={() => navigate(activeTab === "progress" ? "progressHome" : activeTab === "you" ? "profile" : "home")}
+            />
+          )}
           {!!notice && (
             <Text accessibilityRole="alert" style={styles.notice}>
               {notice}
@@ -1266,27 +801,10 @@ export default function App() {
           {content}
         </ScrollView>
       )}
-      <AppTabBar
-        active={
-          screen === "home"
-            ? "Today"
-            : screen === "profile"
-              ? "You"
-              : ["progress", "history", "detail", "consistency"].includes(
-                    screen,
-                  )
-                ? "Progress"
-                : "Train"
-        }
-        disabled={busy}
-        onSelect={(tab) => {
-          if (tab === "Today") navigate("home");
-          else if (tab === "You") navigate("profile");
-          else if (tab === "Train")
-            navigate(draft.pending ? "review" : "workout");
-          else if (catalog[0]) void showProgress(catalog[0].id);
-        }}
-      />
+      <MainTabs activeTab={activeTab} disabled={busy} onSelect={selectTab} />
+      {editingEquipment && <EquipmentSettingsSheet key={user.id}
+        settings={{equipment: available, beginnerOnly: beginner}} equipment={equipment}
+        onSave={saveGymSetup} onClose={() => setEditingEquipment(false)} />}
     </KeyboardAvoidingView>
   );
 }
@@ -1301,6 +819,7 @@ function Chip({
   selected?: boolean;
   disabled?: boolean;
 }) {
+  const styles = useThemedStyles(createStyles);
   return (
     <Pressable
       accessibilityRole="button"
@@ -1315,97 +834,13 @@ function Chip({
     </Pressable>
   );
 }
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) => StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: colors.background,
-    paddingTop: Platform.OS === "ios" ? 52 : 12,
-    width: "100%",
-    maxWidth: 440,
-    alignSelf: "center",
-    ...(Platform.OS === "web"
-      ? { boxShadow: "0 0 80px rgba(28,48,37,0.08)" }
-      : {}),
+    paddingTop: Platform.OS === "ios" ? 52 : 24,
   },
   flex: { flex: 1 },
-  setLine: {
-    backgroundColor: colors.pale,
-    borderRadius: 8,
-    padding: 12,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  between: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  eyebrow: {
-    fontSize: 10,
-    letterSpacing: 1.3,
-    color: colors.green,
-    marginTop: 10,
-  },
-  heroEyebrow: {
-    fontSize: 10,
-    letterSpacing: 1,
-    color: colors.lime,
-    fontWeight: "700",
-  },
-  link: { fontSize: 12, color: colors.green, fontWeight: "600" },
-  metric: {
-    fontSize: 34,
-    fontWeight: "700",
-    color: colors.ink,
-    letterSpacing: -1,
-  },
-  softCard: {
-    backgroundColor: colors.pale,
-    padding: 18,
-    borderRadius: 18,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 18,
-  },
-  equipmentRow: {
-    padding: 17,
-    borderRadius: 14,
-    backgroundColor: colors.surface,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  tabs: {
-    backgroundColor: colors.soft,
-    padding: 4,
-    borderRadius: 12,
-    flexDirection: "row",
-    gap: 4,
-  },
-  activeSegment: {
-    flex: 1,
-    alignItems: "center",
-    padding: 10,
-    backgroundColor: colors.surface,
-    borderRadius: 9,
-  },
-  avatar: {
-    width: 34,
-    height: 34,
-    borderRadius: 20,
-    backgroundColor: colors.pale,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  authAccent: {
-    backgroundColor: colors.pale,
-    borderRadius: 22,
-    padding: 24,
-    gap: 18,
-    marginTop: 20,
-  },
   center: {
     flex: 1,
     justifyContent: "center",
@@ -1423,11 +858,11 @@ const styles = StyleSheet.create({
   },
   content: {
     width: "100%",
-    maxWidth: 440,
+    maxWidth: 760,
     alignSelf: "center",
-    padding: 20,
-    paddingBottom: 32,
-    gap: 18,
+    padding: 24,
+    paddingBottom: 64,
+    gap: 20,
   },
   nav: {
     paddingHorizontal: 24,
@@ -1439,18 +874,18 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   brand: {
-    fontSize: 21,
+    fontSize: 16,
     fontWeight: "800",
-    letterSpacing: -0.5,
+    letterSpacing: 2,
     color: colors.green,
   },
   title: {
-    fontSize: 30,
+    fontSize: 36,
     fontWeight: "700",
     letterSpacing: -1,
     color: colors.ink,
   },
-  heading: { fontSize: 16, fontWeight: "700", color: colors.ink },
+  heading: { fontSize: 19, fontWeight: "700", color: colors.ink },
   body: { fontSize: 15, lineHeight: 23, color: colors.muted },
   small: { fontSize: 12, lineHeight: 18, color: colors.muted },
   input: {
@@ -1468,28 +903,28 @@ const styles = StyleSheet.create({
     backgroundColor: colors.hero,
     gap: 16,
   },
-  heroTitle: { fontSize: 28, fontWeight: "700", color: colors.surface },
-  heroText: { fontSize: 15, lineHeight: 23, color: colors.pale },
+  heroTitle: { fontSize: 28, fontWeight: "700", color: colors.onHero },
+  heroText: { fontSize: 15, lineHeight: 23, color: colors.heroMuted },
   card: {
-    padding: 16,
+    padding: 20,
     borderRadius: 18,
     backgroundColor: colors.surface,
     gap: 12,
-    borderWidth: 0,
+    borderWidth: 1,
     borderColor: colors.border,
   },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   chip: {
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 24,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
   },
-  chipSelected: { backgroundColor: colors.pale, borderColor: colors.green },
+  chipSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
   chipText: { fontSize: 14, color: colors.ink },
-  chipTextSelected: { color: colors.green },
+  chipTextSelected: { color: colors.onPrimary },
   error: {
     color: colors.danger,
     backgroundColor: colors.dangerSoft,

@@ -1,6 +1,7 @@
 import React, {useState} from 'react';
 import {StyleSheet, Text, View} from 'react-native';
-import {colors} from '../theme';
+import {useThemedStyles} from '../theme';
+import type {ThemeColors} from '../theme';
 import {ExerciseRow} from './ExerciseRow';
 import type {ExerciseView, LoggedSet} from './ExerciseRow';
 import {Button} from './WorkoutControls';
@@ -42,11 +43,12 @@ export function validateSetInput(weight: string, reps: string) {
   };
 }
 
-/** Checks input locally; the caller submits it and supplies confirmed results. */
+/** Checks the input before passing it to the save action. */
 export function WorkoutForm({
   exercise, weight, reps, disabled, busy, error,
   onWeightChange, onRepsChange, onEditSet, onSwap, onGuide, onSubmit,
 }: Props) {
+  const styles = useThemedStyles(createStyles);
   const [touched, setTouched] = useState(false);
   const errors = validateSetInput(weight, reps);
   const invalid = !!errors.weight || !!errors.reps;
@@ -71,6 +73,11 @@ export function WorkoutForm({
         onEditSet={onEditSet}
         onSwap={onSwap}
         onGuide={onGuide}
+        canLog={!disabled && !busy && !invalid}
+        onLog={() => {
+          setTouched(true);
+          if (!disabled && !busy && !invalid) onSubmit({weight: Number(weight), reps: Number(reps)});
+        }}
       />
       {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
       {exercise.nextSetNumber !== null && (
@@ -89,7 +96,7 @@ export function WorkoutForm({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) => StyleSheet.create({
   container: {gap: 16},
   error: {
     color: colors.danger,

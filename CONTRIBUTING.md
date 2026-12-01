@@ -16,6 +16,35 @@
    Repository administrators should configure the `Backend build and tests` check
    as required in the `main` branch rules; this file does not configure GitHub rules.
 
+### Frontend changes
+
+Use Node 24 and JDK 21 (the browser suite starts the backend). Before opening a
+pull request, run these checks from the repository root:
+
+```sh
+cd frontend
+npm ci
+npm run typecheck
+npm run test:form
+npm run export:web
+npx playwright install chromium
+PLAYWRIGHT_CHANNEL=chromium npm run test:e2e
+```
+
+On Linux, use `npx playwright install --with-deps chromium` if browser system
+dependencies are needed. In PowerShell, set `$env:PLAYWRIGHT_CHANNEL="chromium"`
+and then run `npm run test:e2e`.
+
+These checks match the `Frontend and beta browser flow` CI job. The browser suite
+automatically starts Expo on port 8081 and an in-memory H2 backend on port 18080,
+and runs each test in desktop and phone viewports. Stop unrelated servers on
+those ports before running it, since local runs can reuse existing servers.
+For equipment state changes, also run `npm run test:equipment`.
+
+Include the checks performed in your PR description and require the frontend CI
+job to pass before merging. See the [testing guide](backend/TESTING.md) for adding
+browser tests, running individual tests, and finding reports and failure traces.
+
 ## Bug tracking
 
 Search [existing issues](https://github.com/dhrutiv1129/SpotMe/issues) first.

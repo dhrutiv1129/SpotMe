@@ -41,7 +41,8 @@ cd frontend
 npm ci
 ```
 
-Start the existing backend from the repository root:
+To sign in with a Supabase-backed account, use the [Supabase backend setup](../deployment/BETA.md#run-the-backend-with-supabase).
+For a local H2 test account, start the backend from the repository root:
 
 ```sh
 cd backend

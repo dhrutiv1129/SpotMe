@@ -14,7 +14,8 @@ cd frontend
 npm ci
 ```
 
-In one terminal:
+For Supabase, start the backend using [the Supabase setup below](#run-the-backend-with-supabase).
+For local H2 storage, use this command from the repository root:
 
 ```sh
 cd backend
@@ -42,12 +43,20 @@ while the backend is stopped. Hosted PostgreSQL needs its own backup policy.
 
 ## Run on a phone
 
-Use an Expo Go version supporting SDK 58, or an Expo development build. On your computer:
+Use an Expo Go version supporting SDK 58, or an Expo development build. On your computer, choose the backend command for your database. For local H2:
 
 ```sh
 cd backend
 SERVER_ADDRESS=0.0.0.0 ./mvnw spring-boot:run
 ```
+
+For Supabase, configure [the backend connection](#run-the-backend-with-supabase), then run this from `backend/`:
+
+```sh
+SERVER_ADDRESS=0.0.0.0 ./mvnw -Dspring-boot.run.profiles=postgres spring-boot:run
+```
+
+In a separate terminal, start Expo from the repository root:
 
 ```sh
 cd frontend
@@ -114,6 +123,32 @@ profile requires `DATABASE_URL` (a JDBC URL with TLS for remote databases),
 objects. Existing public tables are not imported. Restrict `ALLOWED_ORIGINS` to your web
 origin. Keep database credentials on the backend only. Native builds need the public HTTPS
 API URL set through `EXPO_PUBLIC_API_URL` at build time.
+
+### Run the backend with Supabase
+
+If `backend/.env` does not exist, copy `backend/.env.example` to that path.
+Uncomment the three database settings and use the session pooler details from
+your Supabase project's Connect panel:
+
+```properties
+DATABASE_URL=jdbc:postgresql://YOUR_POOLER_HOST:5432/postgres?sslmode=require
+DATABASE_USERNAME=YOUR_POOLER_USER
+SUPABASE_DB_PASSWORD=YOUR_DATABASE_PASSWORD
+```
+
+For local Expo web on port 8081, leave `ALLOWED_ORIGINS` commented to use the
+localhost defaults, or set it to `http://localhost:8081,http://127.0.0.1:8081`.
+From `backend/`, start one instance with the PostgreSQL profile:
+
+```sh
+./mvnw -Dspring-boot.run.profiles=postgres spring-boot:run
+```
+
+Confirm that the startup log lists `postgres` as active and that Flyway reports
+the `spotme_beta` schema. A `jdbc:h2:file:` URL means the backend opened the local H2 database.
+
+For the web app, continue with the frontend command under [Run on this computer](#run-on-this-computer).
+Expo connects to the Spring API on port 8080.
 
 ## Release limits to resolve before inviting external testers
 

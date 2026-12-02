@@ -21,12 +21,17 @@ for the package map, request flow, and persistence boundaries.
 Requires JDK 21+ and Node 24. Run each code block below in a separate terminal,
 starting from the repository root.
 
-Start the backend:
+Choose one backend for this session. For accounts and workouts stored in Supabase,
+follow the [Supabase startup instructions](deployment/BETA.md#run-the-backend-with-supabase).
+For local H2 storage, start the backend from the repository root:
 
 ```sh
 cd backend
 ./mvnw spring-boot:run
 ```
+
+By default, this creates the local H2 database at `backend/data/beta/spotme.mv.db`
+if it is missing and reuses it on later runs.
 
 In another terminal, install and start the frontend:
 
@@ -37,8 +42,7 @@ EXPO_PUBLIC_API_URL=http://localhost:8080 npm run web
 ```
 
 Open http://localhost:8081 and create an account. This version uses pounds (lb).
-The local database is `backend/data/beta/spotme.mv.db`; existing older database files
-are left untouched. Do not commit `.env` files or database contents.
+Older database files are left untouched. Do not commit `.env` files or database contents.
 
 See [the beta runbook](deployment/BETA.md) for phone setup, PostgreSQL configuration,
 container deployment, testing, and release limitations. Dockerfiles and `compose.yaml`
